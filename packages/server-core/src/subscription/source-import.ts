@@ -219,7 +219,7 @@ async function fetchSupplementalUserInfoHeaders(
     url,
     userAgent: request.userinfoUserAgent?.trim() || SUBSCRIPTION_IMPORT_USER_AGENTS[0],
     purpose: "userinfo",
-    timeoutMs: Math.min(options.timeoutMs, 8000),
+    timeoutMs: Math.min(options.timeoutMs, 30_000),
     maxBytes: options.maxBytes,
   });
   return response.ok ? normalizeHeaders(response.headers) : {};
@@ -258,7 +258,7 @@ export async function importSubscriptionFromUrl(
     };
   }
 
-  const timeoutMs = options.timeoutMs ?? 15000;
+  const timeoutMs = options.timeoutMs ?? 30_000;
   const maxBytes = options.maxBytes ?? 10 * 1024 * 1024;
   const userAgents = options.userAgents?.length ? options.userAgents : SUBSCRIPTION_IMPORT_USER_AGENTS;
   const controller = new AbortController();

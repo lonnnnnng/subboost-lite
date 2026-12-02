@@ -45,20 +45,20 @@ describe("parseSubscriptionUrlBatch", () => {
 
   it("汇总失败站点并限制过长的批量结果", () => {
     expect(formatSubscriptionImportFailures([
-      { url: "https://slow.example/sub", error: "导入 15s 超时" },
+      { url: "https://slow.example/sub", error: "导入 30s 超时" },
       { url: "not-a-url", error: "无效链接" },
       { url: "https://third.example/sub", error: "HTTP 500" },
-    ])).toBe("slow.example：导入 15s 超时；not-a-url：无效链接；另 1 条");
+    ])).toBe("slow.example：导入 30s 超时；not-a-url：无效链接；另 1 条");
   });
 
-  it("在 15 秒到达时中止当前订阅导入", async () => {
+  it("在 30 秒到达时中止当前订阅导入", async () => {
     vi.useFakeTimers();
     const importPromise = runSubscriptionImportWithTimeout((signal) => new Promise((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
     }));
-    const timeoutAssertion = expect(importPromise).rejects.toThrow("导入 15s 超时");
+    const timeoutAssertion = expect(importPromise).rejects.toThrow("导入 30s 超时");
 
-    await vi.advanceTimersByTimeAsync(14_999);
+    await vi.advanceTimersByTimeAsync(29_999);
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     await timeoutAssertion;
@@ -75,13 +75,13 @@ describe("parseSubscriptionUrlBatch", () => {
         return (error as Error).message;
       }
     }, 1);
-    await vi.advanceTimersByTimeAsync(15000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(started).toEqual(["slow", "next"]);
-    expect(await results).toEqual(["导入 15s 超时", "next"]);
+    expect(await results).toEqual(["导入 30s 超时", "next"]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("排队等待不占用每条订阅自己的 15 秒超时窗口", async () => {
+  it("排队等待不占用每条订阅自己的 30 秒超时窗口", async () => {
     vi.useFakeTimers();
     const started: string[] = [];
     const resultPromise = mapSubscriptionImportsWithConcurrency(

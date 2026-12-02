@@ -36,13 +36,13 @@ describe("订阅导入入口", () => {
     vi.useFakeTimers();
     const error = "certificate has expired";
     vi.mocked(importSourceUrlDirect).mockImplementationOnce(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 14_000));
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
       return { ok: false, error, errorInfo: createSubscriptionImportErrorInfo({ category: "network", message: error }) };
     });
     const response = POST(new Request("http://127.0.0.1:3010/api/import", {
       method: "POST", body: JSON.stringify({ url: "https://example.com/sub" }),
     }));
-    await vi.advanceTimersByTimeAsync(14_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect((await response).status).toBe(422);
     expect(importSourceUrlDirect).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);

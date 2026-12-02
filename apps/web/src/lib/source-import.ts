@@ -14,9 +14,9 @@ import {
 import { requestPinnedText, ResponseTooLargeError, type DirectHttpResponse } from "./pinned-http";
 import { resolvePublicHost } from "./public-host";
 
-const DEFAULT_TIMEOUT_MS = 15000;
+const DEFAULT_TIMEOUT_MS = 30000;
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
-const USERINFO_TIMEOUT_MS = 8000;
+const USERINFO_TIMEOUT_MS = 30000;
 const USERINFO_MAX_BYTES = 256 * 1024;
 const MAX_REDIRECTS = 3;
 

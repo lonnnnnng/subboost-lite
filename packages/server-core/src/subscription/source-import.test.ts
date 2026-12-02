@@ -296,7 +296,7 @@ describe("importSubscriptionFromUrl", () => {
         purpose: "userinfo",
         url: "https://example.com/sub.yaml",
         userAgent: "userinfo-agent",
-        timeoutMs: 8000,
+        timeoutMs: 30_000,
       })
     );
   });
@@ -435,7 +435,7 @@ describe("importSubscriptionFromUrl", () => {
       expect.objectContaining({
         purpose: "userinfo",
         userAgent: "v2rayN/7.20.4",
-        timeoutMs: 8000,
+        timeoutMs: 20_000,
       })
     );
   });

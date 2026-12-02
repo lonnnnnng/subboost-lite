@@ -8,8 +8,8 @@ export type SubscriptionImportFailure = {
   error: string;
 };
 
-export const SUBSCRIPTION_IMPORT_TIMEOUT_MS = 15_000;
-export const SUBSCRIPTION_IMPORT_TIMEOUT_MESSAGE = "导入 15s 超时";
+export const SUBSCRIPTION_IMPORT_TIMEOUT_MS = 30_000;
+export const SUBSCRIPTION_IMPORT_TIMEOUT_MESSAGE = "导入 30s 超时";
 export const SUBSCRIPTION_IMPORT_CONCURRENCY = 10;
 
 export function appendSubscriptionFileContents(current: string, fileContents: readonly string[]): string {
@@ -36,7 +36,7 @@ export async function runSubscriptionImportWithTimeout<T>(
     // long: 除了取消网络请求，也要结束不响应 signal 的操作，让后续排队链接能继续取得并发槽。
     return await Promise.race([operation(controller.signal), timeout]);
   } catch (error) {
-    // long: 只把本地定时器触发的中止归类为 15 秒超时，其他网络异常保留原始错误供批量汇总。
+    // long: 只把本地定时器触发的中止归类为 30 秒超时，其他网络异常保留原始错误供批量汇总。
     if (controller.signal.aborted) throw new Error(SUBSCRIPTION_IMPORT_TIMEOUT_MESSAGE);
     throw error;
   } finally {
@@ -56,7 +56,7 @@ export async function mapSubscriptionImportsWithConcurrency<T, R>(
     while (cursor < items.length) {
       const index = cursor;
       cursor += 1;
-      // long: 链接取得并发槽后才进入业务 worker，单条 15 秒计时不会包含前面的排队等待时间。
+      // long: 链接取得并发槽后才进入业务 worker，单条 30 秒计时不会包含前面的排队等待时间。
       results[index] = await worker(items[index], index);
     }
   };

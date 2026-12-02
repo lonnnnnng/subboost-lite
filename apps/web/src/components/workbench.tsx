@@ -672,6 +672,10 @@ export function Workbench() {
   const mainlandNodeKeys = useMemo(() => new Set(nodeRows
     .filter((row) => detectNodeRegion(row.node) === "中国大陆")
     .map((row) => nodeKey(row.sourceId, row.nodeIndex))), [nodeRows]);
+  // long: 直接复用列表展示的连通性标签判定，和「按连通性筛选」保持同一口径；未测试、端口通、不支持、测试失败都算非可用。
+  const nonAvailableNodeKeys = useMemo(() => new Set(nodeRows
+    .filter((row) => connectivityLabel((row.node as NodeWithMeta)._meta).label !== "可用")
+    .map((row) => nodeKey(row.sourceId, row.nodeIndex))), [nodeRows]);
   const regionReadyRows = useMemo(() => nodeRows.filter((row) => detectNodeRegion(row.node) !== UNKNOWN_NODE_REGION), [nodeRows]);
   const allNodesSelected = visibleNodeRows.length > 0 && visibleSelectedRows.length === visibleNodeRows.length;
   const someNodesSelected = visibleSelectedRows.length > 0 && !allNodesSelected;
@@ -826,6 +830,10 @@ export function Workbench() {
 
   function removeDuplicateNodes() {
     removeNodes(duplicateNodeKeys, "重复 IP 节点");
+  }
+
+  function removeNonAvailableNodes() {
+    removeNodes(nonAvailableNodeKeys, "非可用节点");
   }
 
   function removeMainlandNodes() {
@@ -1160,7 +1168,7 @@ export function Workbench() {
       }
       const isBatchImport = urls.length + duplicateCount > 1;
 
-      // long: 并发池领取链接后才启动该条的 15 秒计时，浏览器连接排队不会让后面的订阅提前超时。
+      // long: 并发池领取链接后才启动该条的 30 秒计时，浏览器连接排队不会让后面的订阅提前超时。
       setBatchImportProgress({ total: urls.length, completed: 0, active: 0, success: 0, failure: 0, review: 0 });
       const outcomes = await mapSubscriptionImportsWithConcurrency(urls, async (url): Promise<UrlImportOutcome> => {
         setBatchImportProgress((current) => current ? { ...current, active: current.active + 1 } : current);
@@ -1800,6 +1808,9 @@ export function Workbench() {
                     </button>
                     <button className="secondary-button compact-button" type="button" onClick={removeDuplicateNodes} disabled={testingNodeKeys.size > 0 || duplicateNodeKeys.size === 0} title={duplicateNodeKeys.size > 0 ? `同一 IP 只保留第一条，将删除 ${duplicateNodeKeys.size} 个节点` : "没有发现重复 IP 节点"}>
                       <Filter size={15} />一键去重 ({duplicateNodeKeys.size})
+                    </button>
+                    <button className="secondary-button compact-button" type="button" onClick={removeNonAvailableNodes} disabled={testingNodeKeys.size > 0 || nonAvailableNodeKeys.size === 0} title={nonAvailableNodeKeys.size > 0 ? `只保留连通性为「可用」的节点，将删除 ${nonAvailableNodeKeys.size} 个节点` : "当前节点均为可用状态"}>
+                      <Check size={15} />只留可用 ({nonAvailableNodeKeys.size})
                     </button>
                     <button className="secondary-button compact-button" type="button" onClick={removeMainlandNodes} disabled={testingNodeKeys.size > 0 || mainlandNodeKeys.size === 0} title={mainlandNodeKeys.size > 0 ? `移除 ${mainlandNodeKeys.size} 个中国大陆节点` : "没有区域为中国大陆的节点"}>
                       <Globe2 size={15} />非大陆 ({mainlandNodeKeys.size})
