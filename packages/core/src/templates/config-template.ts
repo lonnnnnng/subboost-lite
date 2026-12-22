@@ -4,6 +4,7 @@ import { ensureCustomRuleId, isCustomRuleType } from "@subboost/core/rules/custo
 import { resolveProxyGroupAdvancedModeEnabled } from "@subboost/core/proxy-group-advanced-mode";
 import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
 import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets";
+import { DEFAULT_TEST_LAZY, DEFAULT_TEST_TOLERANCE_MS, MAX_TEST_TOLERANCE_MS } from "@subboost/core/config/proxy-test-settings";
 import {
   isValidRuleSetPathOrUrl,
   normalizeRuleModelFromConfig,
@@ -94,6 +95,17 @@ export function validateSubBoostTemplateConfig(value: unknown): ValidationResult
   if (!testUrl.ok) return testUrl;
   const testInterval = parsePositiveInteger(value.testInterval, "testInterval");
   if (!testInterval.ok) return testInterval;
+  const testTolerance = value.testTolerance === undefined
+    ? { ok: true as const, value: DEFAULT_TEST_TOLERANCE_MS }
+    : parseNonNegativeInteger(value.testTolerance, "testTolerance");
+  if (!testTolerance.ok) return testTolerance;
+  if (testTolerance.value > MAX_TEST_TOLERANCE_MS) {
+    return invalid(`testTolerance 不得大于 ${MAX_TEST_TOLERANCE_MS}`);
+  }
+  const testLazy = value.testLazy === undefined
+    ? { ok: true as const, value: DEFAULT_TEST_LAZY }
+    : parseBoolean(value.testLazy, "testLazy");
+  if (!testLazy.ok) return testLazy;
   const ruleProviderBaseUrl = parseHttpUrlString(value.ruleProviderBaseUrl, "ruleProviderBaseUrl");
   if (!ruleProviderBaseUrl.ok) return ruleProviderBaseUrl;
   const cnIpNoResolve = parseOptionalBoolean(value.cnIpNoResolve, "cnIpNoResolve");
@@ -144,6 +156,8 @@ export function validateSubBoostTemplateConfig(value: unknown): ValidationResult
       allowLan: allowLan.value,
       testUrl: testUrl.value,
       testInterval: testInterval.value,
+      testTolerance: testTolerance.value,
+      testLazy: testLazy.value,
       ruleProviderBaseUrl: ruleProviderBaseUrl.value,
     },
   };
@@ -221,6 +235,16 @@ function parsePositiveInteger(
   return { ok: true, value };
 }
 
+function parseNonNegativeInteger(
+  value: unknown,
+  field: string
+): { ok: true; value: number } | { ok: false; error: string } {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    return invalid(`${field} 必须是非负整数`);
+  }
+  return { ok: true, value };
+}
+
 function parsePort(value: unknown, field: string): { ok: true; value: number } | { ok: false; error: string } {
   const parsed = parsePositiveInteger(value, field);
   if (!parsed.ok) return parsed;
@@ -270,10 +294,12 @@ function parseModuleIdArray(
   if (value === undefined && !opts.required) return { ok: true, value: [] };
   const parsed = parseStringArray(value, field);
   if (!parsed.ok) return parsed;
-  for (const id of parsed.value) {
+  // long: 旧模板可能仍保存已移除的内置故障转移项，导入时丢弃该项以兼容升级。
+  const activeIds = parsed.value.filter((id) => id !== "fallback");
+  for (const id of activeIds) {
     if (!BUILTIN_MODULE_IDS.has(id)) return invalid(`${field} 包含未知代理组`);
   }
-  return parsed;
+  return { ok: true, value: activeIds };
 }
 
 function parseStringRecord(
@@ -373,6 +399,8 @@ function parseProxyGroupAdvanced(
   const out: NonNullable<SubBoostTemplateConfig["proxyGroupAdvanced"]> = {};
   for (const [moduleId, rawConfig] of Object.entries(value)) {
     const id = moduleId.trim();
+    // long: 旧模板可能保存已移除的故障转移组参数，忽略它避免升级后无法导入。
+    if (id === "fallback") continue;
     if (!BUILTIN_MODULE_IDS.has(id)) return invalid("proxyGroupAdvanced 包含未知代理组");
     out[id] = normalizeProxyGroupAdvancedConfig(rawConfig);
   }

@@ -1,4 +1,5 @@
 import { DEFAULT_SUBBOOST_CONFIG } from "@subboost/core/config/defaults";
+import { MAX_TEST_TOLERANCE_MS } from "@subboost/core/config/proxy-test-settings";
 import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { DEFAULT_RULE_PROVIDER_BASE_URL } from "@subboost/core/rules/metadata";
 import { TEMPLATES } from "@subboost/core/templates";
@@ -21,6 +22,8 @@ export type LiteTemplate = {
   allowLan: boolean;
   testUrl: string;
   testInterval: number;
+  testTolerance: number;
+  testLazy: boolean;
   baseConfigYaml: string;
   directDomains: DirectDomainRule[];
   ruleProviderBaseUrl: string;
@@ -47,6 +50,8 @@ export function createBuiltinTemplate(type: TemplateType): LiteTemplate {
     allowLan: DEFAULT_SUBBOOST_CONFIG.allowLan,
     testUrl: DEFAULT_SUBBOOST_CONFIG.testUrl,
     testInterval: DEFAULT_SUBBOOST_CONFIG.testInterval,
+    testTolerance: DEFAULT_SUBBOOST_CONFIG.testTolerance,
+    testLazy: DEFAULT_SUBBOOST_CONFIG.testLazy,
     baseConfigYaml: "",
     directDomains: [],
     ruleProviderBaseUrl: DEFAULT_RULE_PROVIDER_BASE_URL,
@@ -81,6 +86,7 @@ export function parseLiteTemplate(value: unknown): LiteTemplate {
 
   const mixedPort = Number(value.mixedPort);
   const testInterval = Number(value.testInterval);
+  const testTolerance = Number(value.testTolerance);
   const aiRuleMode: AiRuleMode = value.aiRuleMode === "aggregate" ? "aggregate" : "split";
   const adRuleMode: AdRuleMode = value.adRuleMode === "enhanced" ? "enhanced" : "light";
   const directDomains = new Map<string, DirectDomainRule>();
@@ -111,6 +117,11 @@ export function parseLiteTemplate(value: unknown): LiteTemplate {
     allowLan: typeof value.allowLan === "boolean" ? value.allowLan : DEFAULT_SUBBOOST_CONFIG.allowLan,
     testUrl: typeof value.testUrl === "string" && /^https?:\/\//.test(value.testUrl) ? value.testUrl : DEFAULT_SUBBOOST_CONFIG.testUrl,
     testInterval: Number.isInteger(testInterval) && testInterval >= 30 ? testInterval : DEFAULT_SUBBOOST_CONFIG.testInterval,
+    testTolerance:
+      Number.isInteger(testTolerance) && testTolerance >= 0 && testTolerance <= MAX_TEST_TOLERANCE_MS
+        ? testTolerance
+        : DEFAULT_SUBBOOST_CONFIG.testTolerance,
+    testLazy: typeof value.testLazy === "boolean" ? value.testLazy : DEFAULT_SUBBOOST_CONFIG.testLazy,
     baseConfigYaml: typeof value.baseConfigYaml === "string" ? value.baseConfigYaml : "",
     directDomains: [...directDomains.values()],
     ruleProviderBaseUrl,

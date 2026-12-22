@@ -144,6 +144,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .internal-domain-row .form-control { min-width: 0; height: 38px; font-size: 12px; }
 .internal-domain-empty { padding: 10px; border: 1px dashed var(--line-strong); color: var(--muted); font-size: 11px; line-height: 1.45; }
 .field-row label > span, .switch-field > span { display: block; margin-bottom: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.test-settings-help { display: block; margin: -4px 0 12px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .switch-field { position: relative; }
 .switch-field input { position: absolute; opacity: 0; }
 .switch-field i { width: 38px; height: 22px; display: block; position: relative; background: #cbd0c8; border-radius: 11px; cursor: pointer; }

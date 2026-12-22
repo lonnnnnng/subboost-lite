@@ -16,12 +16,14 @@ describe("default config builders", () => {
       autoSelectStrategy: "url-test",
       testUrl: DEFAULT_SUBBOOST_CONFIG.testUrl,
       testInterval: DEFAULT_SUBBOOST_CONFIG.testInterval,
+      testTolerance: DEFAULT_SUBBOOST_CONFIG.testTolerance,
+      testLazy: DEFAULT_SUBBOOST_CONFIG.testLazy,
       ruleProviderBaseUrl: DEFAULT_SUBBOOST_CONFIG.ruleProviderBaseUrl,
       cnIpNoResolve: true,
       experimentalCnUseCnRuleSet: false,
       dnsYaml: "",
       mixedPort: 7897,
-      allowLan: true,
+      allowLan: false,
     });
     expect(config.enabledGroups).toContain("select");
     expect(config.enabledRules).toEqual(config.enabledGroups);
@@ -84,6 +86,8 @@ describe("default config builders", () => {
       allowLan: DEFAULT_SUBBOOST_CONFIG.allowLan,
       testUrl: DEFAULT_SUBBOOST_CONFIG.testUrl,
       testInterval: DEFAULT_SUBBOOST_CONFIG.testInterval,
+      testTolerance: DEFAULT_SUBBOOST_CONFIG.testTolerance,
+      testLazy: DEFAULT_SUBBOOST_CONFIG.testLazy,
       ruleProviderBaseUrl: DEFAULT_SUBBOOST_CONFIG.ruleProviderBaseUrl,
       experimentalCnUseCnRuleSet: true,
     });

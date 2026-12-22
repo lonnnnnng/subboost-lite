@@ -52,15 +52,6 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
     rules: [],
   },
   {
-    id: "fallback",
-    name: "🛟 故障转移",
-    emoji: "🛟",
-    category: "core",
-    description: "按节点列表顺序选择可用节点，优先节点故障后使用备用节点",
-    groupType: "fallback",
-    rules: [],
-  },
-  {
     id: "ad",
     name: "🛑 广告拦截",
     emoji: "🛑",

@@ -441,6 +441,8 @@ export function generateClashConfig(options: GenerateOptions): ClashConfig {
     ruleProviderBaseUrl: config.ruleProviderBaseUrl,
     testUrl: config.testUrl,
     testInterval: config.testInterval,
+    testTolerance: config.testTolerance,
+    testLazy: config.testLazy,
     customProxyGroups,
     customRuleSets,
     proxyGroupAdvanced,

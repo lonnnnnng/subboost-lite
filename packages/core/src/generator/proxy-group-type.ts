@@ -11,6 +11,7 @@ type BuildTypedProxyGroupOptions = {
   proxies: string[];
   testUrl: string;
   testInterval: number;
+  tolerance?: number;
   strategy?: LoadBalanceStrategy;
   extraFields?: Record<string, unknown>;
   urlTestLazy?: boolean;
@@ -33,6 +34,7 @@ export function buildTypedProxyGroup({
   proxies,
   testUrl,
   testInterval,
+  tolerance,
   strategy,
   extraFields = {},
   urlTestLazy = false,
@@ -52,6 +54,7 @@ export function buildTypedProxyGroup({
         url: testUrl,
         interval: testInterval,
         lazy: urlTestLazy,
+        ...(tolerance !== undefined ? { tolerance } : {}),
       };
     case "fallback":
       return {

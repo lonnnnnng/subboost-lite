@@ -174,6 +174,8 @@ describe("subscription URL and config helpers", () => {
     expect(getEffectiveTestOptions({ testUrl: "not-http", testInterval: -1 })).toEqual({
       testUrl: "https://www.gstatic.com/generate_204",
       testInterval: 300,
+      testTolerance: 50,
+      testLazy: false,
     });
 
     const options = buildGenerateOptionsFromConfig(

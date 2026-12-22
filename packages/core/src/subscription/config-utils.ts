@@ -18,6 +18,7 @@ import { buildProxyProvidersFromConfig } from "@subboost/core/subscription/proxy
 import { resolveNodeNameFilter } from "@subboost/core/subscription/node-name-filter";
 import { ensureCustomRuleId } from "@subboost/core/rules/custom-rule-utils";
 import { DEFAULT_SUBBOOST_CONFIG } from "@subboost/core/config/defaults";
+import { MAX_TEST_TOLERANCE_MS } from "@subboost/core/config/proxy-test-settings";
 import { normalizeRuleModelFromConfig } from "@subboost/core/rules/rule-model";
 import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
 import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets";
@@ -257,7 +258,12 @@ function normalizeProxyGroupOrder(value: unknown): string[] | undefined {
   return list.length > 0 ? list : undefined;
 }
 
-export function getEffectiveTestOptions(config: Record<string, unknown>): { testUrl: string; testInterval: number } {
+export function getEffectiveTestOptions(config: Record<string, unknown>): {
+  testUrl: string;
+  testInterval: number;
+  testTolerance: number;
+  testLazy: boolean;
+} {
   const testUrl =
     typeof config.testUrl === "string" && config.testUrl.trim().startsWith("http")
       ? config.testUrl.trim()
@@ -265,8 +271,13 @@ export function getEffectiveTestOptions(config: Record<string, unknown>): { test
 
   const rawInterval = normalizeNonNegativeInt(config.testInterval);
   const testInterval = rawInterval === null ? DEFAULT_SUBBOOST_CONFIG.testInterval : rawInterval;
+  const rawTolerance = normalizeNonNegativeInt(config.testTolerance);
+  const testTolerance = rawTolerance === null || rawTolerance > MAX_TEST_TOLERANCE_MS
+    ? DEFAULT_SUBBOOST_CONFIG.testTolerance
+    : rawTolerance;
+  const testLazy = typeof config.testLazy === "boolean" ? config.testLazy : DEFAULT_SUBBOOST_CONFIG.testLazy;
 
-  return { testUrl, testInterval };
+  return { testUrl, testInterval, testTolerance, testLazy };
 }
 
 export function buildGenerateOptionsFromConfig(
@@ -277,7 +288,7 @@ export function buildGenerateOptionsFromConfig(
   }
 ): GenerateOptions {
   const config = rawConfig;
-  const { testUrl, testInterval } = getEffectiveTestOptions(config);
+  const { testUrl, testInterval, testTolerance, testLazy } = getEffectiveTestOptions(config);
   const proxyProviders =
     opts.proxyProviders ?? buildProxyProvidersFromConfig(config, { testUrl, testInterval });
 
@@ -331,6 +342,8 @@ export function buildGenerateOptionsFromConfig(
     ...(autoSelectStrategy ? { autoSelectStrategy } : {}),
     testUrl,
     testInterval,
+    testTolerance,
+    testLazy,
     ...(cnIpNoResolve !== undefined ? { cnIpNoResolve } : {}),
     ...(experimentalCnUseCnRuleSet !== undefined ? { experimentalCnUseCnRuleSet } : {}),
     ...(normalizePort(config.mixedPort) !== undefined ? { mixedPort: normalizePort(config.mixedPort) as number } : {}),

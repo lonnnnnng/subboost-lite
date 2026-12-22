@@ -33,6 +33,39 @@ describe("validateSubBoostTemplateConfig", () => {
     expect(validateSubBoostTemplateConfig(validConfig({ mixedPort: 70000 })).ok).toBe(false);
     expectInvalid({ testInterval: 1.5 }, "testInterval 必须是正整数");
     expect(validateSubBoostTemplateConfig(validConfig({ testInterval: -1 })).ok).toBe(false);
+    expectInvalid({ testTolerance: -1 }, "testTolerance 必须是非负整数");
+    expectInvalid({ testTolerance: 1.5 }, "testTolerance 必须是非负整数");
+    expect(validateSubBoostTemplateConfig(validConfig({ testTolerance: 10001 })).ok).toBe(false);
+    expectInvalid({ testLazy: "true" as never }, "testLazy 必须是布尔值");
+  });
+
+  it("fills automatic selection defaults for older template files", () => {
+    const oldConfig = validConfig() as unknown as Record<string, unknown>;
+    delete oldConfig.testTolerance;
+    delete oldConfig.testLazy;
+
+    const result = validateSubBoostTemplateConfig(oldConfig);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.testTolerance).toBe(50);
+      expect(result.config.testLazy).toBe(false);
+    }
+  });
+
+  it("drops the retired built-in fallback module when importing an older template", () => {
+    const result = validateSubBoostTemplateConfig(validConfig({
+      enabledProxyGroups: ["select", "auto", "fallback", "final"],
+      hiddenProxyGroups: ["fallback"],
+      proxyGroupAdvanced: { fallback: { groupType: "fallback" } },
+    }));
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.enabledProxyGroups).toEqual(["select", "auto", "final"]);
+      expect(result.config.hiddenProxyGroups).toEqual([]);
+      expect(result.config.proxyGroupAdvanced).not.toHaveProperty("fallback");
+    }
   });
 
   it("rejects invalid array fields", () => {

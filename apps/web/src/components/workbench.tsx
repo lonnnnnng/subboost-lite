@@ -38,6 +38,7 @@ import {
 import { generateClashConfig, generateClashYaml } from "@subboost/core/generator";
 import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { DEFAULT_BASE_CONFIG_YAML } from "@subboost/core/config/defaults";
+import { MAX_TEST_TOLERANCE_MS } from "@subboost/core/config/proxy-test-settings";
 import { parseBase64, parseSubscription } from "@subboost/core/parser";
 import { RULE_PROVIDER_SOURCES } from "@subboost/core/rules/metadata";
 import type { BuiltinRuleEdits, ClashConfig, DirectDomainRule, TemplateType } from "@subboost/core/types/config";
@@ -218,6 +219,8 @@ function buildOutput(nodes: ParsedNode[], template: LiteTemplate) {
       allowLan: template.allowLan,
       testUrl: template.testUrl,
       testInterval: template.testInterval,
+      testTolerance: template.testTolerance,
+      testLazy: template.testLazy,
       ruleProviderBaseUrl: template.ruleProviderBaseUrl,
       experimentalCnUseCnRuleSet: template.experimentalCnUseCnRuleSet,
       directDomains: template.directDomains,
@@ -1651,6 +1654,29 @@ export function Workbench() {
                 <label><span>Mixed 端口</span><input className="form-control" type="number" min="1" max="65535" value={template.mixedPort} onChange={(event) => setTemplate((current) => ({ ...current, mixedPort: Number(event.target.value) }))} /></label>
                 <label className="switch-field"><span>允许局域网</span><input type="checkbox" checked={template.allowLan} onChange={(event) => setTemplate((current) => ({ ...current, allowLan: event.target.checked }))} /><i /></label>
               </div>
+              <div className="field-row">
+                <label>
+                  <span>自动选择容差（毫秒）</span>
+                  <input
+                    className="form-control"
+                    type="number"
+                    min="0"
+                    max={MAX_TEST_TOLERANCE_MS}
+                    step="10"
+                    value={template.testTolerance}
+                    onChange={(event) => setTemplate((current) => ({
+                      ...current,
+                      testTolerance: Math.min(MAX_TEST_TOLERANCE_MS, Math.max(0, Math.trunc(Number(event.target.value) || 0))),
+                    }))}
+                  />
+                </label>
+                <label className="switch-field">
+                  <span>仅选中时检测</span>
+                  <input type="checkbox" checked={template.testLazy} onChange={(event) => setTemplate((current) => ({ ...current, testLazy: event.target.checked }))} />
+                  <i />
+                </label>
+              </div>
+              <small className="test-settings-help">容差为延迟切换留出缓冲，设为 0 会立即使用更低延迟节点。开启“仅选中时检测”可减少未选中分组的后台探测。</small>
               <div className="direct-domain-settings">
                 <div className="internal-domain-heading">
                   <div>

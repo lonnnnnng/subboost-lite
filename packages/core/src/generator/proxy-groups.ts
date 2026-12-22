@@ -28,6 +28,7 @@ import {
 import { getModuleRuleOrderKey } from "./module-rules";
 import { buildRuleSetUrlFromPath } from "@subboost/core/rules/rule-model";
 import { buildTypedProxyGroup } from "./proxy-group-type";
+import { DEFAULT_TEST_LAZY, DEFAULT_TEST_TOLERANCE_MS } from "../config/proxy-test-settings";
 
 export { PROXY_GROUP_MODULES };
 export type { ProxyGroupModule, ProxyGroupRule };
@@ -55,6 +56,8 @@ export interface ProxyGroupGenerateOptions {
   ruleProviderBaseUrl: string;
   testUrl: string;
   testInterval: number;
+  testTolerance?: number;
+  testLazy?: boolean;
   customProxyGroups?: CustomProxyGroup[];
   customRuleSets?: CustomRuleSet[];
   proxyGroupAdvanced?: Record<string, ProxyGroupAdvancedConfig>;
@@ -103,11 +106,11 @@ function customTargetIsDisabled(
 /**
  * 代理组显示顺序（在 Clash 客户端中的排列顺序）
  * 
- * 顺序：节点选择 → 自动选择 → 故障转移 → (中转组插入位置) → 广告 → 服务 → 私有/国内 → 非中国 → 漏网之鱼
+ * 顺序：节点选择 → 自动选择 → (中转组插入位置) → 广告 → 服务 → 私有/国内 → 非中国 → 漏网之鱼
  */
 const PROXY_GROUP_ORDER: string[] = [
   // 1. 核心选择组（最前面）
-  "select", "auto", "fallback",
+  "select", "auto",
   // 2. 广告拦截
   "ad",
   // 3. 常用服务
@@ -140,6 +143,8 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
     enabledModules,
     testUrl,
     testInterval,
+    testTolerance = DEFAULT_TEST_TOLERANCE_MS,
+    testLazy = DEFAULT_TEST_LAZY,
     customProxyGroups = [],
     proxyGroupAdvanced = {},
     proxyGroupNameOverrides,
@@ -155,8 +160,8 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
   const inlineCustomProxyGroups = activeCustomProxyGroups.filter((group) => !usesFilteredNodeMembers(group));
 
   const enabledSet = new Set(enabledModules);
-  // long: 保留自动选择作为原有默认出口，故障转移紧随其后，新增策略不应改变已有配置的初始行为。
-  // 默认顺序（影响 Clash 初始选中项）：节点选择 → 自动选择 → 故障转移 → DIRECT → REJECT → 其它节点
+  // long: 自动选择继续作为节点组的首选出口，其余节点和直连/拒绝项供用户手动切换。
+  // 默认顺序（影响 Clash 初始选中项）：节点选择 → 自动选择 → DIRECT → REJECT → 其它节点
   // - 大多数业务组默认指向“🚀 节点选择”，便于用户只改一次全局生效
   // - “🚀 节点选择”组本身会默认选择“⚡ 自动选择”（见下方）
   const enabledModuleTarget = (moduleId: string) =>
@@ -185,12 +190,10 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
   const fallbackTargets = (...targets: unknown[]) => policyTargets(...targets, "DIRECT", "REJECT");
   const selectTarget = enabledModuleTarget("select");
   const autoTarget = enabledModuleTarget("auto");
-  const failoverTarget = enabledModuleTarget("fallback");
   const moduleBaseProxies = selectTarget
     ? fallbackTargets(
         selectTarget,
         autoTarget,
-        failoverTarget,
         "DIRECT",
         "REJECT",
         ...customGroupNames,
@@ -198,7 +201,6 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
       )
     : fallbackTargets(
         autoTarget,
-        failoverTarget,
         ...customGroupNames,
         ...filteredNodeNames,
         "DIRECT",
@@ -242,9 +244,10 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
       proxies,
       testUrl,
       testInterval,
+      tolerance: testTolerance,
       strategy,
       extraFields,
-      urlTestLazy: false,
+      urlTestLazy: testLazy,
     });
 
   // 辅助函数：生成单个代理组
@@ -257,7 +260,6 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
         if (module.id === "select") {
           const defaultProxies = fallbackTargets(
             autoTarget,
-            failoverTarget,
             "DIRECT",
             "REJECT",
             ...nodeNames
@@ -349,7 +351,6 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
             ...customGroupNames,
             selectTarget,
             autoTarget,
-            failoverTarget,
             ...filteredNodeNames
           ).filter((target) => target !== moduleName);
           groups.push({
@@ -551,9 +552,9 @@ export function generateRuleProviders(options: ProxyGroupGenerateOptions): Recor
 export function getModulesForTemplate(template: "minimal" | "standard" | "full"): string[] {
   switch (template) {
     case "minimal":
-      return ["select", "auto", "fallback", "ad", "private", "cn", "global", "final"];
+      return ["select", "auto", "ad", "private", "cn", "global", "final"];
     case "standard":
-      return ["select", "auto", "fallback", "ad", "private", "cn", "global", "ai", "youtube", "google", "microsoft", "apple", "github", "telegram", "final"];
+      return ["select", "auto", "ad", "private", "cn", "global", "ai", "youtube", "google", "microsoft", "apple", "github", "telegram", "final"];
     case "full":
     default:
       // 排除默认关闭的模块

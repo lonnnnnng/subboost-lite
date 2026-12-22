@@ -187,6 +187,8 @@ export interface UserConfig {
   autoSelectStrategy: "url-test" | "fallback" | "load-balance";
   testUrl: string;
   testInterval: number;
+  testTolerance: number;
+  testLazy: boolean;
   
   // 规则设置
   ruleProviderBaseUrl: string;

@@ -24,6 +24,8 @@ describe("subscription config utils", () => {
     expect(getEffectiveTestOptions({ testUrl: " https://cp.cloudflare.com ", testInterval: 120 })).toEqual({
       testUrl: "https://cp.cloudflare.com",
       testInterval: 120,
+      testTolerance: 50,
+      testLazy: false,
     });
     expect(getEffectiveTestOptions({ testUrl: "ftp://bad", testInterval: -1 })).toMatchObject({
       testInterval: 300,
@@ -99,6 +101,8 @@ describe("subscription config utils", () => {
         ruleProviderBaseUrl: " https://rules.example.com ",
         testUrl: "https://cp.cloudflare.com",
         testInterval: 180,
+        testTolerance: 90,
+        testLazy: true,
       },
       { nodes: [node()] }
     );
@@ -118,6 +122,8 @@ describe("subscription config utils", () => {
       experimentalCnUseCnRuleSet: true,
       testUrl: "https://cp.cloudflare.com",
       testInterval: 180,
+      testTolerance: 90,
+      testLazy: true,
       listenerPorts: { Node: 12000 },
     });
     expect(userConfig.customRules?.[0]).toMatchObject({
@@ -303,6 +309,8 @@ describe("subscription config utils", () => {
     expect(options.userConfig).toMatchObject({
       testUrl: "https://www.gstatic.com/generate_204",
       testInterval: 300,
+      testTolerance: 50,
+      testLazy: false,
     });
     expect(options.userConfig).not.toHaveProperty("enabledGroups");
     expect(options.userConfig).not.toHaveProperty("enabledRules");

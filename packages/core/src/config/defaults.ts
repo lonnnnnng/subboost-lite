@@ -4,11 +4,14 @@ import { TEMPLATES } from "@subboost/core/templates";
 import { SUBBOOST_TEMPLATE_CONFIG_SCHEMA } from "@subboost/core/templates/config-template";
 import type { ClashConfig, TemplateType, UserConfig } from "@subboost/core/types/config";
 import type { SubBoostTemplateConfig } from "@subboost/core/types/template-config";
+import { DEFAULT_TEST_LAZY, DEFAULT_TEST_TOLERANCE_MS } from "./proxy-test-settings";
 
 export const DEFAULT_SUBBOOST_CONFIG = {
   autoSelectStrategy: "url-test",
   testUrl: "https://www.gstatic.com/generate_204",
   testInterval: 300,
+  testTolerance: DEFAULT_TEST_TOLERANCE_MS,
+  testLazy: DEFAULT_TEST_LAZY,
   ruleProviderBaseUrl: DEFAULT_RULE_PROVIDER_BASE_URL,
   customRules: [],
   ruleOrder: [],
@@ -19,7 +22,7 @@ export const DEFAULT_SUBBOOST_CONFIG = {
   directDomains: [],
   internalDomains: [],
   mixedPort: 7897,
-  allowLan: true,
+  allowLan: false,
 } as const satisfies Omit<UserConfig, "enabledGroups" | "enabledRules">;
 
 export function buildDefaultUserConfig(template: TemplateType): UserConfig {
@@ -30,6 +33,8 @@ export function buildDefaultUserConfig(template: TemplateType): UserConfig {
     autoSelectStrategy: DEFAULT_SUBBOOST_CONFIG.autoSelectStrategy,
     testUrl: DEFAULT_SUBBOOST_CONFIG.testUrl,
     testInterval: DEFAULT_SUBBOOST_CONFIG.testInterval,
+    testTolerance: DEFAULT_SUBBOOST_CONFIG.testTolerance,
+    testLazy: DEFAULT_SUBBOOST_CONFIG.testLazy,
     ruleProviderBaseUrl: DEFAULT_SUBBOOST_CONFIG.ruleProviderBaseUrl,
     customRules: [...DEFAULT_SUBBOOST_CONFIG.customRules],
     ruleOrder: [...DEFAULT_SUBBOOST_CONFIG.ruleOrder],
@@ -105,6 +110,8 @@ export function buildDefaultSubBoostTemplateConfig(type: TemplateType): SubBoost
     allowLan: DEFAULT_SUBBOOST_CONFIG.allowLan,
     testUrl: DEFAULT_SUBBOOST_CONFIG.testUrl,
     testInterval: DEFAULT_SUBBOOST_CONFIG.testInterval,
+    testTolerance: DEFAULT_SUBBOOST_CONFIG.testTolerance,
+    testLazy: DEFAULT_SUBBOOST_CONFIG.testLazy,
     ruleProviderBaseUrl: DEFAULT_SUBBOOST_CONFIG.ruleProviderBaseUrl,
   };
 }

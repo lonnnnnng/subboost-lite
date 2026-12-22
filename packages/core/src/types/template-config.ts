@@ -41,5 +41,8 @@ export type SubBoostTemplateConfig = {
   allowLan: boolean;
   testUrl: string;
   testInterval: number;
+  // long: 缺字段的旧模板由校验器补为默认值，避免破坏已保存模板的导入。
+  testTolerance?: number;
+  testLazy?: boolean;
   ruleProviderBaseUrl: string;
 };

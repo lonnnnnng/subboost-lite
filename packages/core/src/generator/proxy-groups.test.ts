@@ -60,6 +60,7 @@ describe("proxy group generator", () => {
       type: "url-test",
       use: ["remote"],
       lazy: false,
+      tolerance: 50,
     });
     expect(groups.find((group) => group.name === "Custom fallback")).toMatchObject({ type: "fallback" });
     expect(groups.find((group) => group.name === "Custom balance")).toMatchObject({
