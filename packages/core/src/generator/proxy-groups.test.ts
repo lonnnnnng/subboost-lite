@@ -98,6 +98,14 @@ describe("proxy group generator", () => {
           path: "https://rules.example.com/custom.mrs",
           target: "Custom custom",
         },
+        {
+          id: "classical-yaml",
+          name: "Classical YAML",
+          behavior: "classical",
+          format: "yaml",
+          path: "https://rules.example.com/classical.yaml",
+          target: "DIRECT",
+        },
       ],
     });
 
@@ -110,6 +118,14 @@ describe("proxy group generator", () => {
     });
     expect(providers["custom-rule"]).toMatchObject({
       url: "https://rules.example.com/custom.mrs",
+      format: "mrs",
+      path: "./ruleset/custom-rule.mrs",
+    });
+    expect(providers["classical-yaml"]).toMatchObject({
+      behavior: "classical",
+      url: "https://rules.example.com/classical.yaml",
+      format: "yaml",
+      path: "./ruleset/classical-yaml.yaml",
     });
     expect(getModulesForTemplate("minimal")).toContain("final");
     expect(getModulesForTemplate("standard")).toContain("github");

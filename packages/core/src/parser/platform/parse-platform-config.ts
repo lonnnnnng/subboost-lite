@@ -1,6 +1,7 @@
 import { parseConfigLine } from "../config-line-parser";
 import type { ParseResult } from "@subboost/core/types/node";
 import { parsePlatformProxyLine } from "./parse-platform-proxy-line";
+import { MAX_SUBSCRIPTION_NODES } from "../resource-limits";
 
 function buildParseResult(nodes: ParseResult["nodes"], errors: string[]): ParseResult {
   return {
@@ -68,6 +69,7 @@ export function parsePlatformConfigContent(content: string): ParseResult {
       try {
         const platformNode = parsePlatformProxyLine(line, { sections });
         if (platformNode) {
+          if (nodes.length >= MAX_SUBSCRIPTION_NODES) return buildParseResult([], ["节点数量超过 10000 条限制"]);
           nodes.push(platformNode);
           continue;
         }
@@ -78,7 +80,10 @@ export function parsePlatformConfigContent(content: string): ParseResult {
 
       try {
         const node = parseConfigLine(line);
-        if (node) nodes.push(node);
+        if (node) {
+          if (nodes.length >= MAX_SUBSCRIPTION_NODES) return buildParseResult([], ["节点数量超过 10000 条限制"]);
+          nodes.push(node);
+        }
       } catch (error) {
         errors.push(formatParseSegmentError(line, error));
       }

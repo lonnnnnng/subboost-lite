@@ -6,6 +6,7 @@ import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-ad
 import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets";
 import { DEFAULT_TEST_LAZY, DEFAULT_TEST_TOLERANCE_MS, MAX_TEST_TOLERANCE_MS } from "@subboost/core/config/proxy-test-settings";
 import {
+  isValidRuleSetFormatBehavior,
   isValidRuleSetPathOrUrl,
   normalizeRuleModelFromConfig,
   normalizeRuleSetPathInput,
@@ -416,7 +417,10 @@ function parseCustomRuleSets(value: unknown): { ok: true; value: true } | { ok: 
     if (!id.ok) return id;
     const name = parseRequiredString(item.name, "customRuleSets.name");
     if (!name.ok) return name;
-    if (item.behavior !== "domain" && item.behavior !== "ipcidr") return invalid("customRuleSets.behavior 无效");
+    if (item.behavior !== "domain" && item.behavior !== "ipcidr" && item.behavior !== "classical") {
+      return invalid("customRuleSets.behavior 无效");
+    }
+    if (!isValidRuleSetFormatBehavior(item.format, item.behavior)) return invalid("customRuleSets 的 format / behavior 组合无效");
     const path = parseRequiredString(item.path, "customRuleSets.path");
     if (!path.ok) return path;
     const normalizedPath = normalizeRuleSetPathInput(path.value);

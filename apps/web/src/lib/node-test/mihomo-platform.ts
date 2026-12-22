@@ -6,3 +6,17 @@ export function mihomoAssetPattern(platform: string, arch: string): RegExp | nul
   if (platform === "linux" && arch === "arm64") return /^mihomo-linux-arm64-v\d+\.\d+\.\d+\.gz$/;
   return null;
 }
+
+export function compareMihomoVersionTags(left: string, right: string): number | null {
+  const parse = (value: string) => {
+    const match = value.trim().match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+    return match ? match.slice(1).map(Number) : null;
+  };
+  const leftParts = parse(left);
+  const rightParts = parse(right);
+  if (!leftParts || !rightParts) return null;
+  for (let index = 0; index < leftParts.length; index += 1) {
+    if (leftParts[index] !== rightParts[index]) return leftParts[index] - rightParts[index];
+  }
+  return 0;
+}

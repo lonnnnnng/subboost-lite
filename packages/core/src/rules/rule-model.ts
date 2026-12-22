@@ -54,8 +54,14 @@ export function buildRuleSetUrlFromPath(path: string, baseUrl: string): string {
   return `${trimTrailingSlashes(baseUrl)}/${normalizedPath}`;
 }
 
+export function isValidRuleSetFormatBehavior(format: unknown, behavior: unknown): boolean {
+  const effectiveFormat = format === undefined ? "mrs" : format;
+  return ["mrs", "yaml", "text"].includes(effectiveFormat as string) &&
+    (behavior === "domain" || behavior === "ipcidr" || (behavior === "classical" && effectiveFormat !== "mrs"));
+}
+
 function normalizeBehavior(value: unknown): RuleSetBehavior | null {
-  if (value === "domain" || value === "ipcidr") return value;
+  if (value === "domain" || value === "ipcidr" || value === "classical") return value;
   return null;
 }
 
@@ -66,13 +72,14 @@ function normalizeCustomRuleSet(item: unknown): CustomRuleSet | null {
   const path = normalizeRuleSetPathInput(rawPath);
   const target = normalizeProxyGroupTargetRef(item.target) ?? toTrimmedString(item.target);
   const behavior = normalizeBehavior(item.behavior);
-  if (!id || !behavior || !path || !target || !isValidRuleSetPathOrUrl(path)) return null;
+  if (!id || !behavior || !isValidRuleSetFormatBehavior(item.format, behavior) || !path || !target || !isValidRuleSetPathOrUrl(path)) return null;
   const name = toTrimmedString(item.name) || id;
   const noResolve = typeof item.noResolve === "boolean" ? item.noResolve : undefined;
   return {
     id,
     name,
     behavior,
+    ...(item.format !== undefined ? { format: item.format as CustomRuleSet["format"] } : {}),
     path,
     target,
     ...(noResolve !== undefined ? { noResolve } : {}),

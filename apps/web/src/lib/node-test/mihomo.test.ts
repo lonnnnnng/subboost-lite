@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildDelayRequestUrl } from "./mihomo";
 import { calculateDownloadSpeedMbps, calculatePercentile, calculateStabilityPercent } from "./speed-math";
 import { buildSpeedTestTarget } from "./speed-target";
 
@@ -42,5 +43,16 @@ describe("buildSpeedTestTarget", () => {
     expect(github.headers.Range).toBe("bytes=8000000-11999999");
     expect(custom.url).toBe("https://example.com/test.bin");
     expect(custom.headers.Range).toBe("bytes=0-999999");
+  });
+});
+
+describe("buildDelayRequestUrl", () => {
+  it("uses the shared eight-second default and accepts the configured upper bound", () => {
+    const defaultUrl = buildDelayRequestUrl("http://127.0.0.1:9090", "NODE_001");
+    const customUrl = buildDelayRequestUrl("http://127.0.0.1:9090", "NODE_001", 12_500);
+
+    expect(defaultUrl.searchParams.get("timeout")).toBe("8000");
+    expect(customUrl.searchParams.get("timeout")).toBe("12500");
+    expect(defaultUrl.searchParams.get("expected")).toBe("200/204");
   });
 });

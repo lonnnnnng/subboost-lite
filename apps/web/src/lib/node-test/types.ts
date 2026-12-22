@@ -1,6 +1,8 @@
 import type { ParsedNode } from "@subboost/core/types/node";
 
 export const MAX_SPEED_TEST_NODES = 5;
+export const DEFAULT_NODE_TEST_TIMEOUT_SECONDS = 8;
+export const DEFAULT_NODE_TEST_TIMEOUT_MS = DEFAULT_NODE_TEST_TIMEOUT_SECONDS * 1000;
 
 export type NodeTestMode = "latency" | "speed";
 
@@ -19,6 +21,8 @@ export type NodeTestRequest = {
   speedSource?: SpeedTestSource;
   speedUrl?: string;
   speedMaxDataMb?: number;
+  probeTimeoutSeconds?: number;
+  /** long: 兼容升级前仍打开的工作台标签页，同时复用为 TCP 和代理延迟探测超时。 */
   tcpTimeoutSeconds?: number;
 };
 

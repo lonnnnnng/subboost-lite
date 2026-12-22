@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mihomoAssetPattern } from "./mihomo-platform";
+import { compareMihomoVersionTags, mihomoAssetPattern } from "./mihomo-platform";
 
 describe("Mihomo 发布文件选择", () => {
   it.each([
@@ -20,5 +20,17 @@ describe("Mihomo 发布文件选择", () => {
     expect(pattern?.test("mihomo-darwin-amd64-v1.19.33.gz")).toBe(false);
     expect(mihomoAssetPattern("win32", "x64")).toBeNull();
     expect(mihomoAssetPattern("linux", "arm")).toBeNull();
+  });
+});
+
+describe("Mihomo 版本比较", () => {
+  it("recognizes a newer stable release and an equal cached release", () => {
+    expect(compareMihomoVersionTags("v1.19.35", "v1.19.30")).toBeGreaterThan(0);
+    expect(compareMihomoVersionTags("v1.19.35", "v1.19.35")).toBe(0);
+    expect(compareMihomoVersionTags("v1.19.34", "v1.19.35")).toBeLessThan(0);
+  });
+
+  it("does not compare malformed version labels", () => {
+    expect(compareMihomoVersionTags("latest", "v1.19.35")).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAllowedApiRequest } from "@/lib/api-access";
-import { isNodeTestRequestItem, testNodeBatch } from "@/lib/node-test/server";
-import { MAX_SPEED_TEST_NODES, type NodeTestApiResponse, type NodeTestMode, type NodeTestRequest, type NodeTestStreamMessage, type SpeedTestSource } from "@/lib/node-test/types";
+import { haveUniqueNodeTestKeys, isNodeTestRequestItem, testNodeBatch } from "@/lib/node-test/server";
+import { DEFAULT_NODE_TEST_TIMEOUT_SECONDS, MAX_SPEED_TEST_NODES, type NodeTestApiResponse, type NodeTestMode, type NodeTestRequest, type NodeTestStreamMessage, type SpeedTestSource } from "@/lib/node-test/types";
 
 export const runtime = "nodejs";
 
@@ -29,6 +29,9 @@ export async function POST(request: Request) {
   }
   if (!nodes.every(isNodeTestRequestItem)) {
     return json({ ok: false, error: "节点测试参数格式无效" }, 400);
+  }
+  if (!haveUniqueNodeTestKeys(nodes)) {
+    return json({ ok: false, error: "节点测试请求包含重复 key，请刷新页面后重试" }, 400);
   }
   const mode = (body as { mode?: unknown })?.mode;
   if (mode !== "latency" && mode !== "speed") {
@@ -74,20 +77,21 @@ export async function POST(request: Request) {
   )) {
     return json({ ok: false, error: "测速采样上限必须是 50-2048 MB 的整数" }, 400);
   }
-  const tcpTimeoutSeconds = (body as { tcpTimeoutSeconds?: unknown })?.tcpTimeoutSeconds;
-  if (tcpTimeoutSeconds !== undefined && (
-    typeof tcpTimeoutSeconds !== "number" ||
-    !Number.isFinite(tcpTimeoutSeconds) ||
-    tcpTimeoutSeconds < 1 ||
-    tcpTimeoutSeconds > 30
+  const timeoutBody = body as { probeTimeoutSeconds?: unknown; tcpTimeoutSeconds?: unknown };
+  const probeTimeoutSeconds = timeoutBody.probeTimeoutSeconds ?? timeoutBody.tcpTimeoutSeconds;
+  if (probeTimeoutSeconds !== undefined && (
+    typeof probeTimeoutSeconds !== "number" ||
+    !Number.isFinite(probeTimeoutSeconds) ||
+    probeTimeoutSeconds < 1 ||
+    probeTimeoutSeconds > 30
   )) {
-    return json({ ok: false, error: "连通性超时必须是 1-30 秒的数字" }, 400);
+    return json({ ok: false, error: "节点探测超时必须是 1-30 秒的数字" }, 400);
   }
 
   try {
     const request = body as NodeTestRequest;
     // long: API 以秒接收便于页面编辑，进入 socket 层前统一转换为整数毫秒，避免不同调用方解释不一致。
-    const tcpTimeoutMs = Math.round(Number(tcpTimeoutSeconds ?? 3.5) * 1000);
+    const probeTimeoutMs = Math.round(Number(probeTimeoutSeconds ?? DEFAULT_NODE_TEST_TIMEOUT_SECONDS) * 1000);
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -95,7 +99,7 @@ export async function POST(request: Request) {
         void (async () => {
           try {
             const result = await testNodeBatch(request.nodes, mode as NodeTestMode, {
-              tcpTimeoutMs,
+              probeTimeoutMs,
               // long: 单个节点完成后立即写入流，前端不需要等待同批慢节点或超时节点结束。
               onResult: (item) => write({ type: "result", mode: mode as NodeTestMode, result: item }),
               onProgress: (progress) => {

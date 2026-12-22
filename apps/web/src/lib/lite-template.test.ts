@@ -9,13 +9,13 @@ function node(name: string, server: string): ParsedNode {
   return { name, type: "ss", server, port: 8388, cipher: "aes-128-gcm", password: "test-password" };
 }
 
-function exportConfig(template: ReturnType<typeof createBuiltinTemplate>): ClashConfig {
+function exportConfig(template: ReturnType<typeof createBuiltinTemplate>, nodes = [
+  node("备用节点", "backup.example.com"),
+  node("余额 | 10GB", "info.example.com"),
+  node("优先节点", "primary.example.com"),
+]): ClashConfig {
   return yaml.load(generateClashYaml({
-    nodes: [
-      node("备用节点", "backup.example.com"),
-      node("余额 | 10GB", "info.example.com"),
-      node("优先节点", "primary.example.com"),
-    ],
+    nodes,
     template: template.baseTemplate,
     userConfig: {
       enabledGroups: template.enabledModules,
@@ -24,7 +24,16 @@ function exportConfig(template: ReturnType<typeof createBuiltinTemplate>): Clash
       testInterval: template.testInterval,
       testTolerance: template.testTolerance,
       testLazy: template.testLazy,
+      customRules: template.customRules,
+      ruleOrder: template.ruleOrder,
     },
+    customRuleSets: template.customRuleSets,
+    builtinRuleEdits: template.builtinRuleEdits,
+    customProxyGroups: template.customProxyGroups.map((group) => ({
+      ...group,
+      name: group.emoji && !group.name.startsWith(group.emoji) ? `${group.emoji} ${group.name}` : group.name,
+    })),
+    proxyGroupAdvanced: template.proxyGroupAdvanced,
   })) as ClashConfig;
 }
 
@@ -75,6 +84,20 @@ describe("内置规则模板", () => {
     expect(template.allowLan).toBe(false);
   });
 
+  it("拒绝超量模板规则和超大基础 YAML", () => {
+    const tooManyRules = createBuiltinTemplate("minimal");
+    tooManyRules.customRules = Array.from({ length: 10_001 }, (_, index) => ({
+      id: `rule-${index}`,
+      type: "DOMAIN" as const,
+      value: `site-${index}.example`,
+      target: "DIRECT" as const,
+    }));
+    expect(() => parseLiteTemplate(tooManyRules)).toThrow("自定义规则超过 10000 条限制");
+
+    const oversizedBase = { ...createBuiltinTemplate("minimal"), baseConfigYaml: "x".repeat(10 * 1024 * 1024 + 1) };
+    expect(() => parseLiteTemplate(oversizedBase)).toThrow("基础配置 YAML 超过 10 MiB 限制");
+  });
+
   it("导入旧模板时移除已退役的内置故障转移模块", () => {
     const original = createBuiltinTemplate("standard");
     original.enabledModules.splice(2, 0, "fallback");
@@ -86,5 +109,57 @@ describe("内置规则模板", () => {
     expect(groups.some((group) => group.name === "🛟 故障转移")).toBe(false);
     expect(groups.every((group) => !group.proxies?.includes("🛟 故障转移"))).toBe(true);
     expect(groups.find((group) => group.name === "🚀 节点选择")?.proxies?.[0]).toBe("⚡ 自动选择");
+  });
+
+  it("模板文件保留自定义规则、混合排序和独立 provider 格式", () => {
+    const template = createBuiltinTemplate("minimal");
+    template.customRules = [
+      { id: "direct-site", type: "DOMAIN-SUFFIX", value: "company.example", target: "DIRECT" },
+      { id: "proxy-site", type: "DOMAIN", value: "video.example", target: { kind: "module", id: "select" } },
+    ];
+    template.customRuleSets = [
+      { id: "classical-site", name: "Classical sites", behavior: "classical", format: "yaml", path: "https://rules.example/classical.yaml", target: "DIRECT" },
+    ];
+    template.ruleOrder = ["custom-rule:proxy-site", "custom-rule-set:classical-site", "custom-rule:direct-site"];
+    const imported = parseLiteTemplate(JSON.parse(JSON.stringify(template)));
+    const config = exportConfig(imported);
+    const generatedRules = config.rules ?? [];
+
+    expect(generatedRules.indexOf("DOMAIN,video.example,🚀 节点选择")).toBeLessThan(generatedRules.indexOf("RULE-SET,classical-site,DIRECT"));
+    expect(generatedRules.indexOf("RULE-SET,classical-site,DIRECT")).toBeLessThan(generatedRules.indexOf("DOMAIN-SUFFIX,company.example,DIRECT"));
+    expect(config["rule-providers"]?.["classical-site"]).toMatchObject({
+      behavior: "classical",
+      format: "yaml",
+      path: "./ruleset/classical-site.yaml",
+    });
+  });
+
+  it("自定义代理组的高级筛选写入生成配置并可由规则引用", () => {
+    const template = createBuiltinTemplate("minimal");
+    template.customProxyGroups = [{
+      id: "jp-fast",
+      name: "日本低延迟",
+      emoji: "🇯🇵",
+      groupType: "url-test",
+      includeInGroupMembers: true,
+      advanced: { includeRegex: "专线", excludeRegex: "过期" },
+    }];
+    template.customRules = [{
+      id: "jp-site",
+      type: "DOMAIN-SUFFIX",
+      value: "service.example",
+      target: { kind: "custom", id: "jp-fast" },
+    }];
+    const imported = parseLiteTemplate(JSON.parse(JSON.stringify(template)));
+    const config = exportConfig(imported, [
+      node("日本 专线 01", "jp-1.example.com"),
+      node("日本 过期节点", "jp-2.example.com"),
+      node("美国 专线 01", "us-1.example.com"),
+    ]);
+    const group = config["proxy-groups"]?.find((item) => item.name === "🇯🇵 日本低延迟");
+
+    expect(group).toMatchObject({ type: "url-test", proxies: ["日本 专线 01", "美国 专线 01"] });
+    expect(group).not.toHaveProperty("filter");
+    expect(config.rules).toContain("DOMAIN-SUFFIX,service.example,🇯🇵 日本低延迟");
   });
 });

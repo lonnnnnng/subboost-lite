@@ -1,7 +1,7 @@
 import type { ParsedNode } from "@subboost/core/types/node";
 import { mapWithConcurrency, probeNodeTcp } from "./tcp";
 import { testNodesWithMihomo } from "./mihomo";
-import type { NodeTestMode, NodeTestRequestItem, NodeTestResult, ProxyProbeResult } from "./types";
+import { DEFAULT_NODE_TEST_TIMEOUT_MS, type NodeTestMode, type NodeTestRequestItem, type NodeTestResult, type ProxyProbeResult } from "./types";
 import type { SpeedTestOptions } from "./mihomo";
 
 const TCP_CONCURRENCY = 6;
@@ -13,8 +13,13 @@ function unavailableFromTcp(error: string | undefined): ProxyProbeResult {
 
 export type NodeTestOptions = SpeedTestOptions & {
   tcpTimeoutMs?: number;
+  probeTimeoutMs?: number;
   onResult?: (result: NodeTestResult) => void;
 };
+
+export function haveUniqueNodeTestKeys(items: readonly NodeTestRequestItem[]): boolean {
+  return new Set(items.map((item) => item.key)).size === items.length;
+}
 
 function splitAcrossWorkers<T>(items: readonly T[], workerCount: number): T[][] {
   const chunks = Array.from({ length: Math.min(Math.max(1, workerCount), items.length) }, () => [] as T[]);
@@ -26,6 +31,7 @@ export async function testNodeBatch(items: readonly NodeTestRequestItem[], mode:
   results: NodeTestResult[];
   coreVersion?: string;
 }> {
+  if (!haveUniqueNodeTestKeys(items)) throw new Error("节点测试请求包含重复 key，请刷新页面后重试");
   const completedAt = new Map<string, string>();
   const emitResult = (item: NodeTestRequestItem, tcp: NodeTestResult["tcp"], proxy: ProxyProbeResult) => {
     const testedAt = new Date().toISOString();
@@ -33,9 +39,10 @@ export async function testNodeBatch(items: readonly NodeTestRequestItem[], mode:
     options.onResult?.({ key: item.key, tcp, proxy, testedAt });
   };
 
-  // long: 连通性超时独立于下载采样窗口，用户可以快速筛除不可达节点而不缩短真实测速时间。
+  // long: 节点探测超时覆盖 TCP 建连与 Mihomo 延迟请求，和下载测速窗口分开避免两种耗时设置相互影响。
   const tcpResults = await mapWithConcurrency(items, TCP_CONCURRENCY, async (item) => {
-    const tcp = await probeNodeTcp(item.node, {}, options.tcpTimeoutMs ?? 3500);
+    const probeTimeoutMs = options.probeTimeoutMs ?? options.tcpTimeoutMs ?? DEFAULT_NODE_TEST_TIMEOUT_MS;
+    const tcp = await probeNodeTcp(item.node, {}, probeTimeoutMs);
     if (!tcp.pinnedServer) emitResult(item, tcp, unavailableFromTcp(tcp.error));
     return tcp;
   });
@@ -55,6 +62,7 @@ export async function testNodeBatch(items: readonly NodeTestRequestItem[], mode:
     source: options.source,
     url: options.url,
     maxDataBytes: options.maxDataBytes,
+    probeTimeoutMs: options.probeTimeoutMs ?? options.tcpTimeoutMs ?? DEFAULT_NODE_TEST_TIMEOUT_MS,
     onProgress: options.onProgress,
     onResult: (key, proxy) => {
       const item = itemByKey.get(key);

@@ -12,11 +12,11 @@ import {
   sanitizeMihomoProxyNode,
 } from "@subboost/core/mihomo/proxy-sanitizer";
 import type { ParsedNode } from "@subboost/core/types/node";
-import type { NodeTestMode, ProxyProbeResult, SpeedTestSource } from "./types";
+import { DEFAULT_NODE_TEST_TIMEOUT_MS, type NodeTestMode, type ProxyProbeResult, type SpeedTestSource } from "./types";
 import { calculateDownloadSpeedMbps, calculateStabilityPercent } from "./speed-math";
 import { requestEgressIpInfo } from "./egress-ip";
 import { buildSpeedTestTarget } from "./speed-target";
-import { mihomoAssetPattern } from "./mihomo-platform";
+import { compareMihomoVersionTags, mihomoAssetPattern } from "./mihomo-platform";
 
 const RELEASE_API = "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest";
 const BINARY_MAX_BYTES = 40 * 1024 * 1024;
@@ -86,6 +86,8 @@ async function downloadMihomoBinary(): Promise<MihomoBinary> {
   const directory = binaryDirectory();
   const binaryPath = join(directory, "mihomo");
   const metadataPath = join(directory, "metadata.json");
+  let cachedBinary: MihomoBinary | null = null;
+  let release: ReleaseInfo | null = null;
   if (await fileExists(binaryPath)) {
     let version = "cached";
     try {
@@ -94,48 +96,76 @@ async function downloadMihomoBinary(): Promise<MihomoBinary> {
     } catch {
       // long: 元数据损坏不会影响已经校验并落盘的内核继续使用。
     }
-    return { path: binaryPath, version };
+    cachedBinary = { path: binaryPath, version };
+    try {
+      // long: 只在进程第一次需要内核时核对 GitHub 稳定版，确保已有缓存能升级，同时避免每个节点重复访问发布 API。
+      const releaseResponse = await fetch(RELEASE_API, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "SubConvert-Lite" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(3_000),
+      });
+      if (!releaseResponse.ok) return cachedBinary;
+      release = await releaseResponse.json() as ReleaseInfo;
+      const latestVersion = release.tag_name || "";
+      const comparison = compareMihomoVersionTags(latestVersion, version);
+      if (comparison === null || comparison <= 0) return cachedBinary;
+    } catch {
+      // long: GitHub 暂时不可访问时先继续用已通过 SHA-256 校验的缓存，不能让版本检查失败中断用户节点检测。
+      return cachedBinary;
+    }
   }
 
   const pattern = mihomoAssetPattern(process.platform, process.arch);
-  if (!pattern) throw new Error("当前系统架构暂不支持自动准备 Mihomo 内核");
-
-  const releaseResponse = await fetch(RELEASE_API, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "SubConvert-Lite" },
-    cache: "no-store",
-  });
-  if (!releaseResponse.ok) throw new Error(`获取 Mihomo 发布信息失败：HTTP ${releaseResponse.status}`);
-  const release = await releaseResponse.json() as ReleaseInfo;
-  const asset = release.assets?.find((item) => typeof item.name === "string" && pattern.test(item.name));
-  if (!asset?.browser_download_url || !asset.name) throw new Error("未找到适用于当前系统的 Mihomo 内核");
-  if (!asset.size || asset.size > BINARY_MAX_BYTES) throw new Error("Mihomo 内核文件大小异常");
-
-  const archiveResponse = await fetch(asset.browser_download_url, {
-    headers: { Accept: "application/octet-stream", "User-Agent": "SubConvert-Lite" },
-    cache: "no-store",
-  });
-  if (!archiveResponse.ok) throw new Error(`下载 Mihomo 内核失败：HTTP ${archiveResponse.status}`);
-  const compressed = Buffer.from(await archiveResponse.arrayBuffer());
-  if (compressed.byteLength > BINARY_MAX_BYTES) throw new Error("Mihomo 内核下载内容超过限制");
-
-  const expectedDigest = asset.digest?.startsWith("sha256:") ? asset.digest.slice("sha256:".length) : "";
-  if (!expectedDigest) throw new Error("Mihomo 发布文件缺少 SHA-256，已拒绝执行");
-  const actualDigest = createHash("sha256").update(compressed).digest("hex");
-  if (actualDigest !== expectedDigest) throw new Error("Mihomo 内核 SHA-256 校验失败");
-
-  const executable = gunzipSync(compressed);
-  const temporaryPath = join(directory, `mihomo-${randomUUID()}.tmp`);
-  await mkdir(directory, { recursive: true });
-  try {
-    await writeFile(temporaryPath, executable, { mode: 0o755 });
-    await chmod(temporaryPath, 0o755);
-    await rename(temporaryPath, binaryPath);
-  } finally {
-    await unlink(temporaryPath).catch(() => undefined);
+  if (!pattern) {
+    if (cachedBinary) return cachedBinary;
+    throw new Error("当前系统架构暂不支持自动准备 Mihomo 内核");
   }
-  const version = release.tag_name || "latest";
-  await writeFile(metadataPath, `${JSON.stringify({ version, asset: asset.name, digest: asset.digest }, null, 2)}\n`, "utf8");
-  return { path: binaryPath, version };
+
+  if (!release) {
+    const releaseResponse = await fetch(RELEASE_API, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "SubConvert-Lite" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!releaseResponse.ok) throw new Error(`获取 Mihomo 发布信息失败：HTTP ${releaseResponse.status}`);
+    release = await releaseResponse.json() as ReleaseInfo;
+  }
+  try {
+    const asset = release.assets?.find((item) => typeof item.name === "string" && pattern.test(item.name));
+    if (!asset?.browser_download_url || !asset.name) throw new Error("未找到适用于当前系统的 Mihomo 内核");
+    if (!asset.size || asset.size > BINARY_MAX_BYTES) throw new Error("Mihomo 内核文件大小异常");
+
+    const archiveResponse = await fetch(asset.browser_download_url, {
+      headers: { Accept: "application/octet-stream", "User-Agent": "SubConvert-Lite" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!archiveResponse.ok) throw new Error(`下载 Mihomo 内核失败：HTTP ${archiveResponse.status}`);
+    const compressed = Buffer.from(await archiveResponse.arrayBuffer());
+    if (compressed.byteLength > BINARY_MAX_BYTES) throw new Error("Mihomo 内核下载内容超过限制");
+
+    const expectedDigest = asset.digest?.startsWith("sha256:") ? asset.digest.slice("sha256:".length) : "";
+    if (!expectedDigest) throw new Error("Mihomo 发布文件缺少 SHA-256，已拒绝执行");
+    const actualDigest = createHash("sha256").update(compressed).digest("hex");
+    if (actualDigest !== expectedDigest) throw new Error("Mihomo 内核 SHA-256 校验失败");
+
+    const executable = gunzipSync(compressed);
+    const temporaryPath = join(directory, `mihomo-${randomUUID()}.tmp`);
+    await mkdir(directory, { recursive: true });
+    try {
+      await writeFile(temporaryPath, executable, { mode: 0o755 });
+      await chmod(temporaryPath, 0o755);
+      await rename(temporaryPath, binaryPath);
+    } finally {
+      await unlink(temporaryPath).catch(() => undefined);
+    }
+    const version = release.tag_name || "latest";
+    await writeFile(metadataPath, `${JSON.stringify({ version, asset: asset.name, digest: asset.digest }, null, 2)}\n`, "utf8");
+    return { path: binaryPath, version };
+  } catch (error) {
+    if (cachedBinary) return cachedBinary;
+    throw error;
+  }
 }
 
 export async function ensureMihomoBinary(): Promise<MihomoBinary> {
@@ -200,14 +230,20 @@ async function waitForController(baseUrl: string, secret: string, processHandle:
   throw new Error("等待 Mihomo 控制端口超时");
 }
 
-async function requestDelay(baseUrl: string, secret: string, proxyName: string): Promise<number> {
+export function buildDelayRequestUrl(baseUrl: string, proxyName: string, timeoutMs = DEFAULT_NODE_TEST_TIMEOUT_MS): URL {
   const url = new URL(`${baseUrl}/proxies/${encodeURIComponent(proxyName)}/delay`);
-  url.searchParams.set("timeout", "6000");
+  url.searchParams.set("timeout", String(timeoutMs));
   url.searchParams.set("url", DELAY_TEST_URL);
   url.searchParams.set("expected", "200/204");
+  return url;
+}
+
+async function requestDelay(baseUrl: string, secret: string, proxyName: string, timeoutMs = DEFAULT_NODE_TEST_TIMEOUT_MS): Promise<number> {
+  const url = buildDelayRequestUrl(baseUrl, proxyName, timeoutMs);
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${secret}` },
     cache: "no-store",
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`代理延迟测试失败：HTTP ${response.status}`);
   const body = await response.json() as { delay?: number };
@@ -243,6 +279,7 @@ export type SpeedTestOptions = {
 };
 
 export type MihomoTestOptions = SpeedTestOptions & {
+  probeTimeoutMs?: number;
   onResult?: (key: string, result: ProxyProbeResult) => void;
 };
 
@@ -491,7 +528,7 @@ export async function testNodesWithMihomo(
           // long: 地区识别和代理延迟都只读取当前选中的节点，可在切换下一节点前并行完成，避免两个网络等待时间串行累加。
           const [egress, latencyMs] = await Promise.all([
             egressProbeFields(mixedPort),
-            requestDelay(baseUrl, secret, proxyName),
+            requestDelay(baseUrl, secret, proxyName, options.probeTimeoutMs ?? DEFAULT_NODE_TEST_TIMEOUT_MS),
           ]);
           setResult(item.key, { status: "available", latencyMs, ...egress });
         } else {

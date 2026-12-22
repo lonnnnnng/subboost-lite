@@ -9,6 +9,11 @@ import { canonicalizeParsedNode } from "./canonical-fields";
 import { normalizePortsSpecValue, parsePortNumber, pickStablePortFromPorts } from "./port-spec";
 import { normalizeSsPlugin } from "./protocols/ss";
 import { splitWsPathEarlyData } from "./ws-early-data";
+import {
+  createSubscriptionLimitResult,
+  getSubscriptionContentLimitError,
+  MAX_SUBSCRIPTION_NODES,
+} from "./resource-limits";
 
 interface ClashConfig {
   proxies?: Record<string, unknown>[];
@@ -246,6 +251,8 @@ function repairInlineListIndent(input: string): string {
  * 解析 Clash YAML 配置
  */
 export function parseClashYaml(content: string): ParseResult {
+  const inputLimitError = getSubscriptionContentLimitError(content);
+  if (inputLimitError) return createSubscriptionLimitResult(inputLimitError);
   const nodes: ParsedNode[] = [];
   const errors: string[] = [];
   let directDomains: DirectDomainMetadata[] = [];
@@ -254,7 +261,9 @@ export function parseClashYaml(content: string): ParseResult {
   try {
     const normalizeTabs = (s: string) => s.replace(/\t/g, "  ");
 
-    const tryLoad = (raw: string): unknown => yaml.load(raw) as unknown;
+    // long: 复杂配置仍允许常见 YAML 合并锚点，但将集合嵌套和合并展开数量限制在可控范围内。
+    const boundedOptions = { maxDepth: 32, maxTotalMergeKeys: 10_000 } as Parameters<typeof yaml.load>[1];
+    const tryLoad = (raw: string): unknown => yaml.load(raw, boundedOptions) as unknown;
     const normalizedContent = normalizeClashYamlScalarText(normalizeTabs(content));
 
     let parsed: unknown;
@@ -285,6 +294,9 @@ export function parseClashYaml(content: string): ParseResult {
       if (config.proxies !== undefined && !Array.isArray(config.proxies)) {
         errors.push("节点解析失败: proxies 必须是数组");
       } else if (config.proxies && Array.isArray(config.proxies)) {
+        if (config.proxies.length > MAX_SUBSCRIPTION_NODES) {
+          return createSubscriptionLimitResult("节点数量超过 10000 条限制");
+        }
         for (const proxy of config.proxies) {
           try {
             const node = normalizeNode(proxy);
@@ -319,6 +331,9 @@ export function parseClashYaml(content: string): ParseResult {
         );
       }
     } else if (Array.isArray(parsed)) {
+      if (parsed.length > MAX_SUBSCRIPTION_NODES) {
+        return createSubscriptionLimitResult("节点数量超过 10000 条限制");
+      }
       // 3) 仅粘贴了 proxies 列表（YAML 顶层为数组）
       for (const proxy of parsed) {
         if (!proxy || typeof proxy !== "object") continue;

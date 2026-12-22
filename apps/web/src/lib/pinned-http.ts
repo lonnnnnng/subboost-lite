@@ -16,6 +16,12 @@ export type DirectHttpResponse = {
   content: string;
 };
 
+export type DirectHttpBytesResponse = {
+  status: number;
+  headers: Record<string, string>;
+  content: Uint8Array;
+};
+
 function normalizeHeaders(headers: IncomingHttpHeaders): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
@@ -25,7 +31,7 @@ function normalizeHeaders(headers: IncomingHttpHeaders): Record<string, string> 
   return out;
 }
 
-async function readLimitedBody(response: IncomingMessage, maxBytes: number): Promise<string> {
+async function readLimitedBodyBytes(response: IncomingMessage, maxBytes: number): Promise<Uint8Array> {
   const encoding = String(response.headers["content-encoding"] || "").trim().toLowerCase();
   const decoded = encoding === "gzip" || encoding === "x-gzip"
     ? response.pipe(createGunzip())
@@ -49,7 +55,7 @@ async function readLimitedBody(response: IncomingMessage, maxBytes: number): Pro
     if (decoded !== response) decoded.destroy();
     throw error;
   }
-  return Buffer.concat(chunks, total).toString("utf8");
+  return Buffer.concat(chunks, total);
 }
 
 function openPinnedRequest(params: {
@@ -128,7 +134,50 @@ export async function requestPinnedText(params: {
     response.destroy();
     throw new ResponseTooLargeError();
   }
-  const content = params.method === "HEAD" ? "" : await readLimitedBody(response, params.maxBytes);
+  const content = params.method === "HEAD" ? "" : Buffer.from(await readLimitedBodyBytes(response, params.maxBytes)).toString("utf8");
+  if (params.method === "HEAD") response.resume();
+  return { status: response.statusCode || 0, headers, content };
+}
+
+export async function requestPinnedBytes(params: {
+  url: string;
+  addresses: readonly string[];
+  method: "GET" | "HEAD";
+  userAgent: string;
+  maxBytes: number;
+  signal: AbortSignal;
+  allowInvalidTls?: boolean;
+}): Promise<DirectHttpBytesResponse> {
+  const parsed = new URL(params.url);
+  let lastError: unknown = new Error("No validated address is available");
+  let response: IncomingMessage | null = null;
+  for (const address of params.addresses) {
+    try {
+      response = await openPinnedRequest({
+        ...params,
+        parsed,
+        address,
+        allowInvalidTls: params.allowInvalidTls === true,
+      });
+      break;
+    } catch (error) {
+      lastError = error;
+      if (params.signal.aborted) throw error;
+    }
+  }
+  if (!response) throw lastError;
+
+  const headers = normalizeHeaders(response.headers);
+  if ((response.statusCode || 0) >= 300 && (response.statusCode || 0) < 400) {
+    response.destroy();
+    return { status: response.statusCode || 0, headers, content: new Uint8Array() };
+  }
+  const contentLength = Number(headers["content-length"] || "0");
+  if (Number.isFinite(contentLength) && contentLength > params.maxBytes) {
+    response.destroy();
+    throw new ResponseTooLargeError();
+  }
+  const content = params.method === "HEAD" ? new Uint8Array() : await readLimitedBodyBytes(response, params.maxBytes);
   if (params.method === "HEAD") response.resume();
   return { status: response.statusCode || 0, headers, content };
 }

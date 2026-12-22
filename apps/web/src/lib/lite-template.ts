@@ -1,13 +1,27 @@
 import { DEFAULT_SUBBOOST_CONFIG } from "@subboost/core/config/defaults";
+import { MAX_SUBSCRIPTION_CONTENT_BYTES } from "@subboost/core/parser/resource-limits";
 import { MAX_TEST_TOLERANCE_MS } from "@subboost/core/config/proxy-test-settings";
 import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { DEFAULT_RULE_PROVIDER_BASE_URL } from "@subboost/core/rules/metadata";
+import { ensureCustomRulesHaveIds } from "@subboost/core/rules/custom-rule-utils";
+import { normalizeRuleModelFromConfig } from "@subboost/core/rules/rule-model";
+import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets";
+import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
 import { TEMPLATES } from "@subboost/core/templates";
-import type { DirectDomainRule, TemplateType } from "@subboost/core/types/config";
+import type {
+  BuiltinRuleEdits,
+  CustomProxyGroup,
+  CustomRule,
+  CustomRuleSet,
+  DirectDomainRule,
+  ProxyGroupAdvancedConfig,
+  TemplateType,
+} from "@subboost/core/types/config";
 
 export const LITE_TEMPLATE_SCHEMA = "subconvert-template/v1" as const;
 export const REQUIRED_MODULES = ["select", "final"] as const;
 export const ADRULES_MIHOMO_URL = "https://adrules.top/adrules-mihomo.mrs";
+const MAX_TEMPLATE_COLLECTION_ITEMS = 10_000;
 
 export type AiRuleMode = "split" | "aggregate";
 export type AdRuleMode = "light" | "enhanced";
@@ -26,6 +40,12 @@ export type LiteTemplate = {
   testLazy: boolean;
   baseConfigYaml: string;
   directDomains: DirectDomainRule[];
+  customRules: CustomRule[];
+  customRuleSets: CustomRuleSet[];
+  builtinRuleEdits: BuiltinRuleEdits;
+  ruleOrder: string[];
+  customProxyGroups: CustomProxyGroup[];
+  proxyGroupAdvanced: Record<string, ProxyGroupAdvancedConfig>;
   ruleProviderBaseUrl: string;
   experimentalCnUseCnRuleSet: boolean;
   aiRuleMode: AiRuleMode;
@@ -54,6 +74,12 @@ export function createBuiltinTemplate(type: TemplateType): LiteTemplate {
     testLazy: DEFAULT_SUBBOOST_CONFIG.testLazy,
     baseConfigYaml: "",
     directDomains: [],
+    customRules: [],
+    customRuleSets: [],
+    builtinRuleEdits: {},
+    ruleOrder: [],
+    customProxyGroups: [],
+    proxyGroupAdvanced: {},
     ruleProviderBaseUrl: DEFAULT_RULE_PROVIDER_BASE_URL,
     experimentalCnUseCnRuleSet: type === "full",
     aiRuleMode: type === "full" ? "aggregate" : "split",
@@ -74,6 +100,23 @@ export function parseLiteTemplate(value: unknown): LiteTemplate {
   if (baseTemplate !== "minimal" && baseTemplate !== "standard" && baseTemplate !== "full") {
     throw new Error("模板的 baseTemplate 无效");
   }
+  // long: 模板可复用任意用户 JSON，但规则与节点清单必须有界，避免导入后生成超大配置或拖垮浏览器。
+  for (const [field, label] of [
+    ["customRules", "自定义规则"],
+    ["customRuleSets", "自定义规则集"],
+    ["customProxyGroups", "自定义代理组"],
+    ["ruleOrder", "规则顺序"],
+    ["directDomains", "直连域名"],
+    ["internalDomains", "内网域名"],
+  ] as const) {
+    if (Array.isArray(value[field]) && value[field].length > MAX_TEMPLATE_COLLECTION_ITEMS) {
+      throw new Error(`${label}超过 10000 条限制`);
+    }
+  }
+  if (typeof value.baseConfigYaml === "string" &&
+      new TextEncoder().encode(value.baseConfigYaml).byteLength > MAX_SUBSCRIPTION_CONTENT_BYTES) {
+    throw new Error("基础配置 YAML 超过 10 MiB 限制");
+  }
 
   const availableIds = new Set(PROXY_GROUP_MODULES.map((module) => module.id));
   const enabledModules = Array.isArray(value.enabledModules)
@@ -87,6 +130,43 @@ export function parseLiteTemplate(value: unknown): LiteTemplate {
   const mixedPort = Number(value.mixedPort);
   const testInterval = Number(value.testInterval);
   const testTolerance = Number(value.testTolerance);
+  const normalizedRuleModel = normalizeRuleModelFromConfig(value);
+  const customRules = ensureCustomRulesHaveIds(
+    (Array.isArray(value.customRules) ? value.customRules : []).flatMap((item) => {
+      if (!isRecord(item) || typeof item.type !== "string" || typeof item.value !== "string") return [];
+      const target = typeof item.target === "string" ? item.target.trim() : normalizeProxyGroupTargetRef(item.target);
+      if (!target) return [];
+      if (!PROXY_RULE_TYPES.has(item.type)) return [];
+      return [{
+        id: typeof item.id === "string" ? item.id : "",
+        type: item.type as CustomRule["type"],
+        value: item.value.trim(),
+        target: target as CustomRule["target"],
+        ...(typeof item.noResolve === "boolean" ? { noResolve: item.noResolve } : {}),
+      }];
+    })
+  );
+  const seenRuleIds = new Set<string>();
+  const uniqueCustomRules = customRules.filter((rule) => {
+    if (seenRuleIds.has(rule.id)) return false;
+    seenRuleIds.add(rule.id);
+    return true;
+  });
+  const seenCustomGroupIds = new Set<string>();
+  const customProxyGroups = normalizedRuleModel.customProxyGroups.filter((group) => {
+    if (seenCustomGroupIds.has(group.id)) return false;
+    seenCustomGroupIds.add(group.id);
+    return true;
+  });
+  const proxyGroupAdvanced: Record<string, ProxyGroupAdvancedConfig> = {};
+  if (isRecord(value.proxyGroupAdvanced)) {
+    for (const [id, settings] of Object.entries(value.proxyGroupAdvanced)) {
+      if (availableIds.has(id)) proxyGroupAdvanced[id] = normalizeProxyGroupAdvancedConfig(settings);
+    }
+  }
+  const ruleOrder = Array.isArray(value.ruleOrder)
+    ? [...new Set(value.ruleOrder.filter((key): key is string => typeof key === "string" && Boolean(key.trim())).map((key) => key.trim()))]
+    : [];
   const aiRuleMode: AiRuleMode = value.aiRuleMode === "aggregate" ? "aggregate" : "split";
   const adRuleMode: AdRuleMode = value.adRuleMode === "enhanced" ? "enhanced" : "light";
   const directDomains = new Map<string, DirectDomainRule>();
@@ -124,6 +204,12 @@ export function parseLiteTemplate(value: unknown): LiteTemplate {
     testLazy: typeof value.testLazy === "boolean" ? value.testLazy : DEFAULT_SUBBOOST_CONFIG.testLazy,
     baseConfigYaml: typeof value.baseConfigYaml === "string" ? value.baseConfigYaml : "",
     directDomains: [...directDomains.values()],
+    customRules: uniqueCustomRules,
+    customRuleSets: normalizedRuleModel.customRuleSets,
+    builtinRuleEdits: normalizedRuleModel.builtinRuleEdits,
+    ruleOrder,
+    customProxyGroups,
+    proxyGroupAdvanced,
     ruleProviderBaseUrl,
     experimentalCnUseCnRuleSet:
       typeof value.experimentalCnUseCnRuleSet === "boolean"
@@ -133,6 +219,11 @@ export function parseLiteTemplate(value: unknown): LiteTemplate {
     adRuleMode,
   };
 }
+
+const PROXY_RULE_TYPES = new Set([
+  "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "GEOIP", "GEOSITE",
+  "PROCESS-NAME", "DST-PORT", "SRC-PORT",
+]);
 
 export function safeFileName(name: string): string {
   return name.trim().replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || "subconvert";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseNodeLink, parseSubscription } from "./index";
+import { parseClashYaml } from "./clash-yaml";
 
 function toBase64(value: string): string {
   return Buffer.from(value).toString("base64");
@@ -12,6 +13,19 @@ function mustParseNode(link: string) {
 }
 
 describe("parser public contracts", () => {
+  it("rejects oversized subscription bodies and excessive node lists before generating output", () => {
+    expect(parseSubscription("x".repeat(10 * 1024 * 1024 + 1)).errors).toContain("订阅内容超过 10 MiB 限制");
+    const content = `proxies:\n${Array.from({ length: 10_001 }, (_, index) =>
+      `  - {name: Node ${index}, type: ss, server: node.example.com, port: 8388, cipher: aes-128-gcm, password: secret}`
+    ).join("\n")}`;
+    expect(parseSubscription(content)).toMatchObject({ nodes: [], errors: ["节点数量超过 10000 条限制"] });
+  });
+
+  it("rejects YAML with excessive collection nesting", () => {
+    const nested = `proxies:\n  - name: Deep\n    type: ss\n    server: deep.example.com\n    port: 8388\n    settings:\n${Array.from({ length: 40 }, (_, index) => `${"      ".repeat(1) + "  ".repeat(index)}level${index}:`).join("\n")}\n${"      ".repeat(1) + "  ".repeat(40)}value`;
+    expect(parseClashYaml(nested).errors[0]).toContain("nesting exceeded maxDepth");
+  });
+
   it("returns an empty parse result for blank subscriptions", () => {
     expect(parseSubscription("   ")).toEqual({
       nodes: [],

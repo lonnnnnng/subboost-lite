@@ -93,7 +93,7 @@ sudo bash deploy/linux/install.sh --source "$PWD" --node "$(command -v node)" \
 
 示例环境为此服务器地址；换服务器时必须同步修改 `SUBCONVERT_HOST` 与 `SUBCONVERT_ALLOWED_ORIGINS`。`PORT` 必须是 1–65535 的整数。监听 `0.0.0.0` 不等于允许所有访问地址：API 仍要求来源白名单。
 
-服务首次测试会自动下载平台对应的 Mihomo，校验 GitHub Release 提供的 SHA-256 后缓存。也可在环境文件指定 `SUBCONVERT_MIHOMO_PATH=/absolute/path/to/mihomo`，可执行文件及父目录必须允许服务账号读取/执行，且不能放在被 `ProtectHome=true` 隔离的家目录。
+服务首次测试会自动下载平台对应的 Mihomo，校验 GitHub Release 提供的 SHA-256 后缓存。缓存内核会在服务进程首次执行节点测试时与 GitHub 最新稳定版比较，并在发现较新版本时校验 SHA-256 后原子替换；发布检查或下载失败时继续使用现有缓存。也可在环境文件指定 `SUBCONVERT_MIHOMO_PATH=/absolute/path/to/mihomo`，可执行文件及父目录必须允许服务账号读取/执行，且不能放在被 `ProtectHome=true` 隔离的家目录。
 
 ## 已有 Clash / Mihomo TUN 的服务器
 

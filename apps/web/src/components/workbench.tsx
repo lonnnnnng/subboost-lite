@@ -40,12 +40,16 @@ import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { DEFAULT_BASE_CONFIG_YAML } from "@subboost/core/config/defaults";
 import { MAX_TEST_TOLERANCE_MS } from "@subboost/core/config/proxy-test-settings";
 import { parseBase64, parseSubscription } from "@subboost/core/parser";
+import { MAX_SUBSCRIPTION_CONTENT_BYTES } from "@subboost/core/parser/resource-limits";
 import { RULE_PROVIDER_SOURCES } from "@subboost/core/rules/metadata";
 import type { BuiltinRuleEdits, ClashConfig, DirectDomainRule, TemplateType } from "@subboost/core/types/config";
 import type { NodeWithMeta, ParsedNode } from "@subboost/core/types/node";
 import yaml from "js-yaml";
 import { YamlHighlight } from "@/components/yaml-highlight";
 import { ConfigLinkDialog } from "@/components/config-link-dialog";
+import { ConfigDownloadDialog } from "@/components/config-download-dialog";
+import { CustomRoutingRulesPanel } from "@/components/custom-routing-rules-panel";
+import { CustomProxyGroupsPanel } from "@/components/custom-proxy-groups-panel";
 import { copyText } from "@/lib/clipboard";
 import { downloadText, type DownloadFormat } from "@/lib/download";
 import {
@@ -64,7 +68,7 @@ import {
   safeFileName,
 } from "@/lib/lite-template";
 import { buildRegionNodeNames, countryCodeToRegion, detectNodeRegion, UNKNOWN_NODE_REGION } from "@/lib/node-region";
-import { MAX_SPEED_TEST_NODES, type NodeTestApiResponse, type NodeTestMode, type NodeTestProgress, type NodeTestResult, type NodeTestStreamMessage, type SpeedTestSource } from "@/lib/node-test/types";
+import { DEFAULT_NODE_TEST_TIMEOUT_SECONDS, MAX_SPEED_TEST_NODES, type NodeTestApiResponse, type NodeTestMode, type NodeTestProgress, type NodeTestResult, type NodeTestStreamMessage, type SpeedTestSource } from "@/lib/node-test/types";
 
 type SourceKind = "url" | "yaml" | "nodes";
 type PreviewTab = "visual" | "yaml";
@@ -221,17 +225,13 @@ function buildOutput(nodes: ParsedNode[], template: LiteTemplate) {
       testInterval: template.testInterval,
       testTolerance: template.testTolerance,
       testLazy: template.testLazy,
+      customRules: template.customRules.filter((rule) => rule.value.trim()),
+      ruleOrder: template.ruleOrder,
       ruleProviderBaseUrl: template.ruleProviderBaseUrl,
       experimentalCnUseCnRuleSet: template.experimentalCnUseCnRuleSet,
       directDomains: template.directDomains,
       ...(template.baseConfigYaml.trim() ? { dnsYaml: template.baseConfigYaml } : {}),
     };
-    const builtinRuleEdits: BuiltinRuleEdits = template.aiRuleMode === "split"
-      ? { "module:ai:category-ai-chat-!cn": { enabled: false as const } }
-      : {
-          "module:ai:openai": { enabled: false as const },
-          "module:ai:anthropic": { enabled: false as const },
-        };
     const customRuleSets =
       template.adRuleMode === "enhanced" && template.enabledModules.includes("ad")
         ? [
@@ -239,17 +239,36 @@ function buildOutput(nodes: ParsedNode[], template: LiteTemplate) {
               id: "adrules-enhanced",
               name: "AdRules 增强广告",
               behavior: "domain" as const,
+              format: "mrs" as const,
               path: ADRULES_MIHOMO_URL,
               target: { kind: "module" as const, id: "ad" },
             },
           ]
         : [];
+    const builtinRuleEdits: BuiltinRuleEdits = {
+      ...template.builtinRuleEdits,
+      ...(template.aiRuleMode === "split"
+        ? { "module:ai:category-ai-chat-!cn": { enabled: false as const } }
+        : {
+            "module:ai:openai": { enabled: false as const },
+            "module:ai:anthropic": { enabled: false as const },
+          }),
+    };
+    const customProxyGroups = template.customProxyGroups.map((group) => ({
+      ...group,
+      name: group.emoji && !group.name.startsWith(group.emoji) ? `${group.emoji} ${group.name}` : group.name,
+    }));
     const options = {
       nodes,
       template: template.baseTemplate,
       userConfig,
       builtinRuleEdits,
-      customRuleSets,
+      customRuleSets: [
+        ...template.customRuleSets.filter((ruleSet) => ruleSet.path.trim()),
+        ...customRuleSets,
+      ],
+      customProxyGroups,
+      proxyGroupAdvanced: template.proxyGroupAdvanced,
     };
     return {
       yaml: generateClashYaml(options),
@@ -562,7 +581,7 @@ export function Workbench() {
   const [testingNodeKeys, setTestingNodeKeys] = useState<Set<string>>(() => new Set());
   const [testingMode, setTestingMode] = useState<NodeTestMode | null>(null);
   const [nodeTestProgress, setNodeTestProgress] = useState<NodeTestProgressSummary | null>(null);
-  const [connectivityTimeoutSeconds, setConnectivityTimeoutSeconds] = useState(3.5);
+  const [connectivityTimeoutSeconds, setConnectivityTimeoutSeconds] = useState(DEFAULT_NODE_TEST_TIMEOUT_SECONDS);
   const [speedTestDurationSeconds, setSpeedTestDurationSeconds] = useState(15);
   const [speedTestConcurrency, setSpeedTestConcurrency] = useState(10);
   const [speedTestSource, setSpeedTestSource] = useState<SpeedTestSource>("cloudflare");
@@ -575,6 +594,7 @@ export function Workbench() {
   const [viewingNodeKey, setViewingNodeKey] = useState<string | null>(null);
   const [baseYamlPreviewOpen, setBaseYamlPreviewOpen] = useState(false);
   const [linkSnapshot, setLinkSnapshot] = useState<{ content: string; fileName: string } | null>(null);
+  const [configDownloadDraft, setConfigDownloadDraft] = useState<{ content: string; defaultName: string } | null>(null);
   const [showDecodedReview, setShowDecodedReview] = useState(false);
   const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const sourceInputRef = useRef<HTMLTextAreaElement>(null);
@@ -698,6 +718,12 @@ export function Workbench() {
   const categories = [...new Set(PROXY_GROUP_MODULES.map((module) => module.category))];
   const enabledModuleCount = PROXY_GROUP_MODULES.filter((module) => template.enabledModules.includes(module.id)).length;
   const providerSourceId = getProviderSourceId(template.ruleProviderBaseUrl);
+  const ruleTargetOptions = useMemo(() => [
+    ...PROXY_GROUP_MODULES.map((module) => ({ value: `module:${module.id}`, label: module.name })),
+    ...template.customProxyGroups.map((group) => ({ value: `custom:${group.id}`, label: `${group.emoji} ${group.name}`.trim() })),
+    { value: "DIRECT", label: "DIRECT · 直连" },
+    { value: "REJECT", label: "REJECT · 拒绝" },
+  ], [template.customProxyGroups]);
   const decodedReviewContent = useMemo(
     () => pendingTlsReview ? decodeReviewBase64(pendingTlsReview.content) : null,
     [pendingTlsReview]
@@ -1037,7 +1063,7 @@ export function Workbench() {
             speedUrl: speedTestSource === "custom" ? speedTestCustomUrl : undefined,
             speedMaxDataMb: speedTestMaxDataMb,
           } : {}),
-          tcpTimeoutSeconds: connectivityTimeoutSeconds,
+          probeTimeoutSeconds: connectivityTimeoutSeconds,
         }),
       });
       const result = await readNodeTestResponse(response, mode);
@@ -1293,6 +1319,10 @@ export function Workbench() {
 
   async function handleYamlFile(file: File | undefined) {
     if (!file) return;
+    if (file.size > MAX_SUBSCRIPTION_CONTENT_BYTES) {
+      showNotice("error", "YAML 文件超过 10 MiB 限制");
+      return;
+    }
     setBusy(true);
     try {
       const content = await file.text();
@@ -1317,6 +1347,11 @@ export function Workbench() {
     if (!files?.length) return;
     try {
       const selectedFiles = Array.from(files);
+      if (selectedFiles.some((file) => file.size > MAX_SUBSCRIPTION_CONTENT_BYTES) ||
+          selectedFiles.reduce((total, file) => total + file.size, 0) > MAX_SUBSCRIPTION_CONTENT_BYTES) {
+        showNotice("error", "所选订阅链接文件总大小不能超过 10 MiB");
+        return;
+      }
       const contents = await Promise.all(selectedFiles.map((file) => file.text()));
       setSourceInput((current) => appendSubscriptionFileContents(current, contents));
       showNotice("ok", `已追加 ${selectedFiles.length} 个订阅链接文件`);
@@ -1328,6 +1363,10 @@ export function Workbench() {
 
   async function handleTemplateFile(file: File | undefined) {
     if (!file) return;
+    if (file.size > MAX_SUBSCRIPTION_CONTENT_BYTES) {
+      showNotice("error", "模板文件超过 10 MiB 限制");
+      return;
+    }
     try {
       const imported = parseLiteTemplate(JSON.parse(await file.text()));
       setTemplate(imported);
@@ -1405,8 +1444,15 @@ export function Workbench() {
 
   function downloadConfig() {
     if (!output.yaml) return;
-    const fileName = `${safeFileName(template.name)}.yaml`;
-    startDownload(output.yaml, fileName, "yaml", `已发起配置下载：${fileName}，请查看浏览器下载列表`);
+    // long: 先给出系统生成的默认名并允许用户修改，配置快照固定在打开弹框时避免下载期间页面变化影响文件内容。
+    setConfigDownloadDraft({ content: output.yaml, defaultName: safeFileName(template.name) });
+  }
+
+  function confirmConfigDownload(name: string) {
+    if (!configDownloadDraft) return;
+    const fileName = `${safeFileName(name.replace(/\.ya?ml$/i, ""))}.yaml`;
+    void startDownload(configDownloadDraft.content, fileName, "yaml", `已发起配置下载：${fileName}，请查看浏览器下载列表`);
+    setConfigDownloadDraft(null);
   }
 
   async function copyYaml() {
@@ -1455,6 +1501,7 @@ export function Workbench() {
 
       {notice ? <div className={`notice notice-${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"} aria-live={notice.tone === "error" ? "assertive" : "polite"}><span>{notice.tone === "ok" ? <Check size={16} /> : <CircleAlert size={16} />}</span>{notice.text}</div> : null}
       {linkSnapshot ? <ConfigLinkDialog {...linkSnapshot} onClose={() => setLinkSnapshot(null)} /> : null}
+      {configDownloadDraft ? <ConfigDownloadDialog defaultName={configDownloadDraft.defaultName} onClose={() => setConfigDownloadDraft(null)} onDownload={confirmConfigDownload} /> : null}
 
       <div className="workspace">
         <section className="panel source-panel" aria-labelledby="source-title">
@@ -1643,6 +1690,33 @@ export function Workbench() {
             </div>
           </details>
 
+          <details className="advanced-settings custom-rule-settings">
+            <summary><SlidersHorizontal size={15} /><span>自定义分流规则</span><small className="module-settings-count">{template.customRules.length + template.customRuleSets.length} 条</small><ChevronRight size={15} /></summary>
+            <div className="advanced-body">
+              <CustomRoutingRulesPanel
+                customRules={template.customRules}
+                customRuleSets={template.customRuleSets}
+                ruleOrder={template.ruleOrder}
+                targetOptions={ruleTargetOptions}
+                defaultTarget="module:select"
+                onRulesChange={(customRules) => setTemplate((current) => ({ ...current, customRules }))}
+                onRuleSetsChange={(customRuleSets) => setTemplate((current) => ({ ...current, customRuleSets }))}
+                onRuleOrderChange={(ruleOrder) => setTemplate((current) => ({ ...current, ruleOrder }))}
+              />
+            </div>
+          </details>
+
+          <details className="advanced-settings custom-rule-settings">
+            <summary><SlidersHorizontal size={15} /><span>自定义代理组</span><small className="module-settings-count">{template.customProxyGroups.length} 个</small><ChevronRight size={15} /></summary>
+            <div className="advanced-body">
+              <CustomProxyGroupsPanel
+                groups={template.customProxyGroups}
+                sources={sources.map(({ id, name }) => ({ id, name }))}
+                onChange={(customProxyGroups) => setTemplate((current) => ({ ...current, customProxyGroups }))}
+              />
+            </div>
+          </details>
+
           <details className="advanced-settings">
             <summary><SlidersHorizontal size={15} />基础配置<ChevronRight size={15} /></summary>
             <div className="advanced-body">
@@ -1774,9 +1848,9 @@ export function Workbench() {
                   </div>
                   <div className="node-list-actions">
                     <div className="node-test-group">
-                      <label className="node-test-duration" title="节点服务器 TCP 建连超时，范围 1-30 秒">
+                      <label className="node-test-duration" title="公网 DNS 解析和 TCP 建连共用单节点预算，代理延迟请求使用相同上限，范围 1-30 秒">
                         <span>超时</span>
-                        <input type="number" min={1} max={30} step={0.5} value={connectivityTimeoutSeconds} aria-label="连通性超时秒数" onChange={(event) => {
+                        <input type="number" min={1} max={30} step={0.5} value={connectivityTimeoutSeconds} aria-label="节点探测超时秒数" onChange={(event) => {
                           const next = Number(event.target.value);
                           if (Number.isFinite(next)) setConnectivityTimeoutSeconds(Math.min(30, Math.max(1, Math.round(next * 2) / 2)));
                         }} />

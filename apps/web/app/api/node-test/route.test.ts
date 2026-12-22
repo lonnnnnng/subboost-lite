@@ -3,26 +3,28 @@ import { testNodeBatch } from "@/lib/node-test/server";
 import { POST } from "./route";
 
 vi.mock("@/lib/node-test/server", () => ({
+  haveUniqueNodeTestKeys: (items: Array<{ key: string }>) => new Set(items.map((item) => item.key)).size === items.length,
   isNodeTestRequestItem: () => true,
   testNodeBatch: vi.fn(),
 }));
 
 vi.mock("@/lib/node-test/types", () => ({
+  DEFAULT_NODE_TEST_TIMEOUT_SECONDS: 8,
   MAX_SPEED_TEST_NODES: 5,
 }));
 
 const mockedTestNodeBatch = vi.mocked(testNodeBatch);
 const nodes = [{ key: "source:0", node: { name: "test", type: "http", server: "node.example", port: 443 } }];
 
-function request(tcpTimeoutSeconds: unknown, mode: unknown = "latency", durationSeconds?: unknown): Request {
+function request(probeTimeoutSeconds: unknown, mode: unknown = "latency", durationSeconds?: unknown): Request {
   return new Request("http://127.0.0.1:3010/api/node-test", {
     method: "POST",
     headers: { "Content-Type": "application/json", Host: "127.0.0.1:3010" },
-    body: JSON.stringify({ nodes, mode, durationSeconds, tcpTimeoutSeconds }),
+    body: JSON.stringify({ nodes, mode, durationSeconds, probeTimeoutSeconds }),
   });
 }
 
-describe("node test API connectivity timeout", () => {
+describe("node test API probe timeout", () => {
   beforeEach(() => {
     mockedTestNodeBatch.mockReset();
     mockedTestNodeBatch.mockResolvedValue({ results: [] });
@@ -33,9 +35,29 @@ describe("node test API connectivity timeout", () => {
 
     expect(response.status).toBe(200);
     expect(mockedTestNodeBatch).toHaveBeenCalledWith(nodes, "latency", expect.objectContaining({
-      tcpTimeoutMs: 12_500,
+      probeTimeoutMs: 12_500,
       onResult: expect.any(Function),
     }));
+  });
+
+  it("uses eight seconds by default for TCP and proxy delay probes", async () => {
+    const response = await POST(request(undefined));
+
+    expect(response.status).toBe(200);
+    expect(mockedTestNodeBatch).toHaveBeenCalledWith(nodes, "latency", expect.objectContaining({ probeTimeoutMs: 8_000 }));
+  });
+
+  it("rejects duplicate node keys before starting network tests", async () => {
+    const response = new Request("http://127.0.0.1:3010/api/node-test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Host: "127.0.0.1:3010" },
+      body: JSON.stringify({ nodes: [nodes[0], nodes[0]], mode: "latency" }),
+    });
+    const result = await POST(response);
+
+    expect(result.status).toBe(400);
+    await expect(result.json()).resolves.toMatchObject({ ok: false, error: "节点测试请求包含重复 key，请刷新页面后重试" });
+    expect(mockedTestNodeBatch).not.toHaveBeenCalled();
   });
 
   it("passes speed mode and duration to the batch tester", async () => {
@@ -48,7 +70,7 @@ describe("node test API connectivity timeout", () => {
 
     expect(result.status).toBe(200);
     expect(mockedTestNodeBatch).toHaveBeenCalledWith(nodes, "speed", expect.objectContaining({
-      tcpTimeoutMs: 3_500,
+      probeTimeoutMs: 3_500,
       durationMs: 30_000,
       concurrency: 10,
       source: "cloudflare",
@@ -115,13 +137,13 @@ describe("node test API connectivity timeout", () => {
     const response = new Request("http://127.0.0.1:3010/api/node-test", {
       method: "POST",
       headers: { "Content-Type": "application/json", Host: "127.0.0.1:3010" },
-      body: JSON.stringify({ nodes: manyNodes, mode: "latency", tcpTimeoutSeconds: 3.5 }),
+      body: JSON.stringify({ nodes: manyNodes, mode: "latency", probeTimeoutSeconds: 3.5 }),
     });
     const result = await POST(response);
 
     expect(result.status).toBe(200);
     expect(mockedTestNodeBatch).toHaveBeenCalledWith(manyNodes, "latency", expect.objectContaining({
-      tcpTimeoutMs: 3_500,
+      probeTimeoutMs: 3_500,
       onResult: expect.any(Function),
     }));
   });
@@ -134,7 +156,7 @@ describe("node test API connectivity timeout", () => {
     const response = new Request("http://127.0.0.1:3010/api/node-test", {
       method: "POST",
       headers: { "Content-Type": "application/json", Host: "127.0.0.1:3010" },
-      body: JSON.stringify({ nodes: manyNodes, mode: "speed", durationSeconds: 30, speedConcurrency: 10, tcpTimeoutSeconds: 3.5 }),
+      body: JSON.stringify({ nodes: manyNodes, mode: "speed", durationSeconds: 30, speedConcurrency: 10, probeTimeoutSeconds: 3.5 }),
     });
     const result = await POST(response);
 
@@ -155,7 +177,7 @@ describe("node test API connectivity timeout", () => {
     const response = new Request("http://127.0.0.1:3010/api/node-test", {
       method: "POST",
       headers: { "Content-Type": "application/json", Host: "127.0.0.1:3010" },
-      body: JSON.stringify({ nodes, mode: "speed", durationSeconds: 30, speedConcurrency, tcpTimeoutSeconds: 3.5 }),
+      body: JSON.stringify({ nodes, mode: "speed", durationSeconds: 30, speedConcurrency, probeTimeoutSeconds: 3.5 }),
     });
     const result = await POST(response);
 
@@ -168,7 +190,7 @@ describe("node test API connectivity timeout", () => {
     const response = await POST(request(value));
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({ ok: false, error: "连通性超时必须是 1-30 秒的数字" });
+    await expect(response.json()).resolves.toMatchObject({ ok: false, error: "节点探测超时必须是 1-30 秒的数字" });
     expect(mockedTestNodeBatch).not.toHaveBeenCalled();
   });
 

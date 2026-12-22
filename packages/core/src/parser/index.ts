@@ -9,6 +9,7 @@ import { parseSubscriptionContentByRegistry } from "./content-parsers";
 import { normalizeParseResult } from "./normalize";
 import { preprocessSubscriptionContent } from "./preprocess";
 import { parseNodeLink } from "./parse-node-link";
+import { createSubscriptionLimitResult, getSubscriptionContentLimitError } from "./resource-limits";
 import type { ParseResult } from "@subboost/core/types/node";
 
 function finalizeParseResult(result: ParseResult, priorErrors: string[] = []): ParseResult {
@@ -21,7 +22,12 @@ function finalizeParseResult(result: ParseResult, priorErrors: string[] = []): P
  * @returns 解析结果
  */
 export function parseSubscription(content: string): ParseResult {
+  // long: 编码订阅可能在预处理时解码成更大的多行文本，因此原文和解码结果都要在进入解析器前受限。
+  const inputLimitError = getSubscriptionContentLimitError(content);
+  if (inputLimitError) return createSubscriptionLimitResult(inputLimitError);
   const preprocessed = preprocessSubscriptionContent(content);
+  const decodedLimitError = getSubscriptionContentLimitError(preprocessed.content);
+  if (decodedLimitError) return createSubscriptionLimitResult(decodedLimitError);
   const trimmedContent = preprocessed.content.trim();
   const errors: string[] = [...preprocessed.errors];
 

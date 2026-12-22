@@ -1,6 +1,10 @@
 import type { CustomRule } from "@subboost/core/types/config";
 import { isCustomRuleType } from "./custom-rule-utils";
 
+const MAX_BATCH_BYTES = 1 * 1024 * 1024;
+const MAX_BATCH_LINES = 10_000;
+const MAX_BATCH_LINE_LENGTH = 8_192;
+
 export type CustomRuleBatchImportPreviewStatus =
   | "ready"
   | "skipped"
@@ -157,6 +161,19 @@ function buildRuleFromParts(
 export function parseCustomRuleBatchImport(
   options: ParseCustomRuleBatchImportOptions,
 ): CustomRuleBatchImportResult {
+  // long: 逐行解析会保留预览项供 UI 展示，先限制导入规模，避免一次粘贴生成无界的对象与列表。
+  const rejectBatch = (message: string): CustomRuleBatchImportResult => ({
+    rules: [],
+    items: [{ lineNumber: 1, raw: "", status: "error", message }],
+    readyCount: 0,
+    skippedCount: 0,
+    errorCount: 1,
+    duplicateCount: 0,
+    canImport: false,
+  });
+  if (options.text.length > MAX_BATCH_BYTES || new TextEncoder().encode(options.text).byteLength > MAX_BATCH_BYTES) {
+    return rejectBatch("批量规则内容超过 1 MiB 限制");
+  }
   const targetSet = new Set(
     options.targetOptions
       .map((target) => target.trim())
@@ -171,6 +188,8 @@ export function parseCustomRuleBatchImport(
   let duplicateCount = 0;
 
   const lines = options.text.replace(/\r\n/g, "\n").split("\n");
+  if (lines.length > MAX_BATCH_LINES) return rejectBatch("批量规则超过 10000 行限制");
+  if (lines.some((line) => line.length > MAX_BATCH_LINE_LENGTH)) return rejectBatch("批量规则包含超过 8192 字符的行");
   lines.forEach((rawLine, index) => {
     const lineNumber = index + 1;
     const trimmed = rawLine.trim();

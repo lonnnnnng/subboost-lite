@@ -8,7 +8,7 @@ import { getEffectiveModuleRules, getModuleRuleOrderKey } from "./module-rules";
 import { createPolicyTargetResolver } from "./policy-targets";
 
 type CustomRuleLike = Pick<CustomRule, "id" | "type" | "value" | "target" | "noResolve">;
-type CustomRuleSetLike = Pick<CustomRuleSet, "id" | "name" | "behavior" | "path" | "target" | "noResolve">;
+type CustomRuleSetLike = Pick<CustomRuleSet, "id" | "name" | "behavior" | "format" | "path" | "target" | "noResolve">;
 
 export type GeneratedRuleEntryKind = "module" | "custom-rule" | "custom-rule-set" | "special";
 

@@ -1,9 +1,9 @@
 import { createConnection, isIP, type Socket } from "node:net";
 import type { ParsedNode } from "@subboost/core/types/node";
 import { resolvePublicHost } from "../public-host";
-import type { TcpProbeResult } from "./types";
+import { DEFAULT_NODE_TEST_TIMEOUT_MS, type TcpProbeResult } from "./types";
 
-const DEFAULT_TCP_TIMEOUT_MS = 3500;
+const DEFAULT_TCP_TIMEOUT_MS = DEFAULT_NODE_TEST_TIMEOUT_MS;
 
 export type TcpProbeDependencies = {
   resolveHost?: typeof resolvePublicHost;
@@ -56,23 +56,42 @@ export async function probeNodeTcp(
     return { status: "unreachable", error: "节点服务器或端口无效" };
   }
 
+  const now = dependencies.now ?? Date.now;
+  const deadline = now() + timeoutMs;
   let addresses: string[];
+  let resolveTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    addresses = await (dependencies.resolveHost ?? resolvePublicHost)(server);
+    // long: 公网域名解析可能比 socket 等待更久，解析阶段也要受同一节点预算约束，避免慢 DNS 让整批检测一直挂起。
+    const resolution = (dependencies.resolveHost ?? resolvePublicHost)(server);
+    const resolutionTimeout = new Promise<never>((_resolve, reject) => {
+      resolveTimer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })), timeoutMs);
+    });
+    addresses = await Promise.race([resolution, resolutionTimeout]);
   } catch (error) {
+    const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
+    if (code === "ETIMEDOUT") return { status: "unreachable", error: "连接超时" };
     return { status: "blocked", error: error instanceof Error ? error.message : "节点地址安全校验失败" };
+  } finally {
+    if (resolveTimer) clearTimeout(resolveTimer);
   }
 
   let lastError: unknown;
   for (const address of addresses) {
+    const remainingMs = Math.floor(deadline - now());
+    if (remainingMs <= 0) break;
     try {
-      const latencyMs = await connectAddress(address, port, timeoutMs, dependencies);
+      // long: 多个公网 A/AAAA 记录共享一次节点超时预算，避免每个地址都重新等待完整时长导致批量任务被成倍拖慢。
+      const latencyMs = await connectAddress(address, port, remainingMs, dependencies);
       return { status: "reachable", latencyMs, pinnedServer: address };
     } catch (error) {
       lastError = error;
     }
   }
-  return { status: "unreachable", pinnedServer: addresses[0], error: publicProbeError(lastError) };
+  return {
+    status: "unreachable",
+    pinnedServer: addresses[0],
+    error: lastError ? publicProbeError(lastError) : "连接超时",
+  };
 }
 
 export async function mapWithConcurrency<T, R>(

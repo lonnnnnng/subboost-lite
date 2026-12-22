@@ -2,6 +2,7 @@ import { parseClashYaml } from "./clash-yaml";
 import { looksLikeConfigLine, parseConfigLine } from "./config-line-parser";
 import { parsePlatformConfigContent, looksLikePlatformConfigContent } from "./platform/parse-platform-config";
 import { parsePlatformProxyLine } from "./platform/parse-platform-proxy-line";
+import { MAX_SUBSCRIPTION_NODES } from "./resource-limits";
 import { parseNodeLink } from "./parse-node-link";
 import type { ParseResult } from "@subboost/core/types/node";
 
@@ -102,7 +103,10 @@ export function parseLineBasedSubscriptionContent(content: string): ParseResult 
 
     try {
       const node = parseNodeLink(segment);
-      if (node) nodes.push(node);
+      if (node) {
+        if (nodes.length >= MAX_SUBSCRIPTION_NODES) return buildParseResult([], ["节点数量超过 10000 条限制"]);
+        nodes.push(node);
+      }
     } catch (error) {
       errors.push(formatParseSegmentError(segment, error));
     }
@@ -122,6 +126,7 @@ export function parseConfigLineSubscriptionContent(content: string): ParseResult
     try {
       const platformNode = parsePlatformProxyLine(line);
       if (platformNode) {
+        if (nodes.length >= MAX_SUBSCRIPTION_NODES) return buildParseResult([], ["节点数量超过 10000 条限制"]);
         nodes.push(platformNode);
         continue;
       }
@@ -132,7 +137,10 @@ export function parseConfigLineSubscriptionContent(content: string): ParseResult
 
     try {
       const node = parseConfigLine(line);
-      if (node) nodes.push(node);
+      if (node) {
+        if (nodes.length >= MAX_SUBSCRIPTION_NODES) return buildParseResult([], ["节点数量超过 10000 条限制"]);
+        nodes.push(node);
+      }
     } catch (error) {
       errors.push(formatParseSegmentError(line, error));
     }

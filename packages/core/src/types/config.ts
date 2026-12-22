@@ -233,7 +233,8 @@ export interface CustomRule {
   noResolve?: boolean;
 }
 
-export type RuleSetBehavior = "domain" | "ipcidr";
+export type RuleSetBehavior = "domain" | "ipcidr" | "classical";
+export type RuleSetFormat = "mrs" | "yaml" | "text";
 
 export type NodeRegion =
   | "us"
@@ -293,6 +294,8 @@ export interface CustomRuleSet {
   id: string;
   name: string;
   behavior: RuleSetBehavior;
+  // long: provider 的文件编码必须与检测结果一同保存，避免把文本或 YAML 错标成 MRS。
+  format?: RuleSetFormat;
   path: string;
   target: ProxyGroupRuleTarget;
   noResolve?: boolean;

@@ -80,6 +80,8 @@ describe("rule model normalization", () => {
         { id: "dup", name: "", behavior: "domain", path: "geosite/dup.mrs", target: { kind: "custom", id: " select " }, noResolve: false },
         { id: "dup", name: "Duplicate", behavior: "domain", path: "geosite/dup-2.mrs", target: "DIRECT" },
         { id: "ip", name: "IP", behavior: "ipcidr", path: "geoip/private.mrs", target: "DIRECT", noResolve: true },
+        { id: "classical-mrs", name: "Invalid MRS classical", behavior: "classical", path: "https://rules.example/classical.mrs", target: "DIRECT" },
+        { id: "classical-yaml", name: "Classical YAML", behavior: "classical", format: "yaml", path: "https://rules.example/classical.yaml", target: "DIRECT" },
       ],
       builtinRuleEdits: {
         "module:cn:cn-ip": { enabled: false },
@@ -113,6 +115,14 @@ describe("rule model normalization", () => {
         name: "IP",
         noResolve: true,
         path: "geoip/private.mrs",
+        target: "DIRECT",
+      },
+      {
+        behavior: "classical",
+        format: "yaml",
+        id: "classical-yaml",
+        name: "Classical YAML",
+        path: "https://rules.example/classical.yaml",
         target: "DIRECT",
       },
     ]);

@@ -57,6 +57,38 @@ describe("node TCP probe", () => {
     expect(appliedTimeout).toBe(12_500);
   });
 
+  it("defaults to eight seconds", async () => {
+    let appliedTimeout = 0;
+    await probeNodeTcp(node(), {
+      resolveHost: async () => ["1.1.1.1"],
+      connect: () => fakeSocket("connect", (timeoutMs) => { appliedTimeout = timeoutMs; }),
+    });
+
+    expect(appliedTimeout).toBe(8_000);
+  });
+
+  it("bounds a stalled public DNS resolution by the node timeout", async () => {
+    await expect(probeNodeTcp(node(), {
+      resolveHost: () => new Promise<string[]>(() => undefined),
+    }, 5)).resolves.toEqual({ status: "unreachable", error: "连接超时" });
+  });
+
+  it("shares one timeout budget across multiple resolved addresses", async () => {
+    let now = 0;
+    const appliedTimeouts: number[] = [];
+    const result = await probeNodeTcp(node(), {
+      resolveHost: async () => ["1.1.1.1", "8.8.8.8"],
+      connect: () => fakeSocket("timeout", (timeoutMs) => {
+        appliedTimeouts.push(timeoutMs);
+        now += timeoutMs;
+      }),
+      now: () => now,
+    }, 8_000);
+
+    expect(appliedTimeouts).toEqual([8_000]);
+    expect(result).toMatchObject({ status: "unreachable", error: "连接超时" });
+  });
+
   it("keeps batch output order while respecting the concurrency limit", async () => {
     let active = 0;
     let peak = 0;
