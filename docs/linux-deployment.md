@@ -15,18 +15,19 @@
 | 服务 | `subboost-lite.service`，运行账号 `subconvert` |
 | Mihomo 缓存 | `/var/cache/subboost-lite/mihomo` |
 
-### 当前运行实例（2026-11-17 核验）
+### 当前运行实例（2026-12-23 核验）
 
 下面是当前服务器的实时状态，用来区分通用部署步骤与本实例配置：
 
 | 项目 | 已核验值 |
 | --- | --- |
 | 操作系统 / 架构 | Ubuntu 24.04.5 LTS / Linux x64 |
-| 应用版本 | `v1.1.1`，提交 `eede225511157a4c7ea56b1a62cbde7b413775e5` |
-| 当前发布目录 | `/opt/subboost-lite/releases/20261117T145153Z.pE8Mhs` |
+| 应用版本 | `v1.1.1`，提交 `fd0c1be289c916f9d19097fc4a5cc94e12a8d98b` |
+| 当前发布目录 | `/opt/subboost-lite/releases/20261222T162959Z.MOw4Ia` |
 | Node.js | `/opt/subboost-lite/runtime/node`，`v24.15.0` |
 | systemd 状态 | `active (running)`，`NRestarts=0` |
 | 监听地址 | `192.168.1.2:9999`，服务器本机 HTTP 检查返回 `200` |
+| 节点测试内核 | Mihomo `v1.19.35`，通过最新稳定版接口下载并完成版本启动检查 |
 | 进程账号 | `subconvert:subconvert`，非 root |
 | 数据库 / 容器 | 不使用数据库；应用由 systemd 直接运行，不使用 Docker |
 | 登录 | 当前版本没有登录密码或登录页面；来源校验不是身份认证 |
@@ -151,7 +152,7 @@ curl --noproxy '*' -fsS http://192.168.1.2:9999/ -o /dev/null
 ## 验证和边界
 
 - 安装器分支测试可在本机一次性容器中运行：`docker run --rm --network none -e SUBBOOST_DEPLOY_TEST_CONTAINER=1 -v "$PWD:/repo:ro" --entrypoint bash postgres:16 /repo/deploy/linux/install.test.sh`。另加 `-e SUBBOOST_DEPLOY_TEST_FAIL_FIRST=1` 可验证首次激活失败。测试使用模拟的 Node、systemd 和 HTTP 探测，验证预检无写入、配置保留、更新切换及失败恢复；不代替真实 Linux 服务验收，严禁在生产主机直接执行测试脚本。
-- 2026-11-17 已在服务器重新核验当前部署：`/opt/subboost-lite/current` 指向表中的 `v1.1.1` 发布目录，`REVISION` 与发布提交一致；Node.js 为 `v24.15.0`，systemd 为 `active (running)` 且 `NRestarts=0`，服务器访问 `http://192.168.1.2:9999/` 返回 HTTP `200`。这只验证服务进程和首页可访问，不代替订阅导入、节点测试等功能验收。
+- 2026-12-23 已在服务器重新核验当前部署：`/opt/subboost-lite/current` 指向表中的发布目录，`REVISION` 与部署提交一致；Node.js 为 `v24.15.0`，systemd 为 `active (running)` 且 `NRestarts=0`，服务器访问 `http://192.168.1.2:9999/` 返回 HTTP `200`。新版本的节点测试 API 已触发 Mihomo `v1.19.35` 自动下载并完成内核启动检查。这只验证服务、首页和测试内核准备，不代替真实订阅节点的可用性验收。
 - 2026-10-24 的历史构建记录：Ubuntu 24.04 x64、Node.js 24.15.0、Next.js 16.4.3、Mihomo 1.19.33 compatible；当时 Linux 与 macOS 通过 488 项 Vitest、3 项启动测试、类型检查、Lint 和生产构建。该记录只代表当时的提交，不代表当前版本的测试数量或当前 npm audit 状态。
 - 使用用户提供的真实订阅成功导入 28 个节点，抽取 6 个进行 TCP/代理延迟检测并逐条返回结果；另以 15 秒、10 条下载流、50 MB 上限验证真实下载测速和进度消息。属于部署冒烟验证，不代表订阅内所有节点或所有协议都已验收。
 - 浏览器打开页面，测试来源导入、模板预览、复制/下载、节点测试流式进度。
